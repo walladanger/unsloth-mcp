@@ -1,0 +1,92 @@
+"""Configuration: a TOML file plus a few environment overrides."""
+
+from __future__ import annotations
+
+import os
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Literal
+
+Backend = Literal["unsloth", "llama-server"]
+
+
+@dataclass
+class EngineConfig:
+    # "unsloth" runs `unsloth run ...`; "llama-server" runs llama.cpp's server directly
+    # (a fallback if `unsloth run` will not take a local GGUF path).
+    backend: Backend = "unsloth"
+    command: str | list[str] = "unsloth"  # path to unsloth(.exe) or llama-server(.exe)
+    host: str = "127.0.0.1"
+    port: int = 8888
+    api_key: str = ""  # empty: picked up from the engine's startup output, if it prints one
+    extra_args: list[str] = field(default_factory=lambda: ["--disable-tools"])
+    startup_timeout_s: float = 1800.0
+    log_file: str = ""  # empty: <temp>/unsloth-mcp-engine.log
+
+
+@dataclass
+class LoadDefaults:
+    model: str = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q8_K_XL"
+    context_length: int = 524288
+    cache_type_k: str = "q8_0"  # "" leaves llama.cpp's default (f16)
+    cache_type_v: str = "q8_0"
+    parallel: int = 1  # llama.cpp slots; context is shared between them
+    mtp: bool = True  # Qwen4 multi-token-prediction draft decoding
+    offload_engram: bool = True  # keep Qwen4 engram embeddings off the GPU
+    flash_attn: bool = True
+
+
+@dataclass
+class McpConfig:
+    host: str = "127.0.0.1"
+    port: int = 8765
+    max_request_mb: int = 64
+    autoload_on_start: bool = False
+
+
+@dataclass
+class Config:
+    engine: EngineConfig = field(default_factory=EngineConfig)
+    defaults: LoadDefaults = field(default_factory=LoadDefaults)
+    model_dirs: list[str] = field(default_factory=list)
+    mcp: McpConfig = field(default_factory=McpConfig)
+
+    @property
+    def engine_base_url(self) -> str:
+        host = "127.0.0.1" if self.engine.host in ("0.0.0.0", "::") else self.engine.host
+        return f"http://{host}:{self.engine.port}"
+
+
+def _apply(obj: Any, data: dict[str, Any], section: str) -> None:
+    for key, value in data.items():
+        if not hasattr(obj, key):
+            raise ValueError(f"Unknown setting [{section}] {key}")
+        setattr(obj, key, value)
+
+
+def default_config_path() -> Path:
+    env = os.environ.get("UNSLOTH_MCP_CONFIG")
+    if env:
+        return Path(env)
+    return Path.home() / ".unsloth-mcp" / "config.toml"
+
+
+def load_config(path: str | Path | None = None) -> Config:
+    cfg = Config()
+    p = Path(path) if path else default_config_path()
+    if p.exists():
+        with p.open("rb") as f:
+            data = tomllib.load(f)
+        _apply(cfg.engine, data.get("engine", {}), "engine")
+        _apply(cfg.defaults, data.get("defaults", {}), "defaults")
+        _apply(cfg.mcp, data.get("mcp", {}), "mcp")
+        cfg.model_dirs = list(data.get("models", {}).get("dirs", cfg.model_dirs))
+    elif path:
+        raise FileNotFoundError(f"Config file not found: {p}")
+
+    if key := os.environ.get("UNSLOTH_API_KEY"):
+        cfg.engine.api_key = key
+    if cfg.engine.backend not in ("unsloth", "llama-server"):
+        raise ValueError("[engine] backend must be 'unsloth' or 'llama-server'")
+    return cfg

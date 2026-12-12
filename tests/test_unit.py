@@ -1,0 +1,71 @@
+from pathlib import Path
+
+import pytest
+
+from unsloth_mcp.config import Config, load_config
+from unsloth_mcp.models import resolve_model, scan_model_dirs
+from unsloth_mcp.supervisor import LoadOptions, build_command
+
+
+def test_build_command_unsloth_defaults():
+    cfg = Config()
+    opts = LoadOptions(model="unsloth/Qwen4-35B-A3B-GGUF:UD-Q8_K_XL", context_length=524288,
+                       cache_type_k="q8_0", cache_type_v="q8_0", mtp=True, offload_engram=True)
+    cmd = build_command(cfg, opts)
+    assert cmd[:4] == ["unsloth", "run", "--model", "unsloth/Qwen4-35B-A3B-GGUF:UD-Q8_K_XL"]
+    s = " ".join(cmd)
+    assert "-c 524288" in s and "-p 8888" in s and "-H 127.0.0.1" in s
+    assert "--cache-type-k q8_0 --cache-type-v q8_0" in s
+    assert "--spec-type draft-mtp" in s and "-ot per_layer_token_embd=CPU" in s
+    assert cmd[-1] == "--disable-tools"
+    assert "--parallel" not in s
+
+
+def test_build_command_llama_server_local(tmp_path: Path):
+    f = tmp_path / "m.gguf"
+    f.write_bytes(b"x")
+    cfg = Config()
+    cfg.engine.backend = "llama-server"
+    cfg.engine.command = "llama-server"
+    cfg.engine.api_key = "k"
+    cfg.engine.extra_args = []
+    cmd = build_command(cfg, LoadOptions(model=str(f), context_length=1000, parallel=4))
+    assert cmd[:3] == ["llama-server", "-m", str(f)]
+    assert "--api-key" in cmd and "--jinja" in cmd and "--parallel" in cmd
+
+
+def test_scan_groups_shards_and_skips_mmproj(tmp_path: Path):
+    d = tmp_path / "Qwen4"
+    d.mkdir()
+    for i in (1, 2):
+        (d / f"Qwen4-35B-A3B-UD-Q8_K_XL-0000{i}-of-00002.gguf").write_bytes(b"x" * 1000)
+    (d / "mmproj-F16.gguf").write_bytes(b"x")
+    (tmp_path / "small.gguf").write_bytes(b"x" * 10)
+    models = scan_model_dirs([str(tmp_path), "Z:/does/not/exist"])
+    names = [m.name for m in models]
+    assert names == ["Qwen4-35B-A3B-UD-Q8_K_XL", "small"]
+    q = models[0]
+    assert q.shards == 2 and q.path.endswith("-00001-of-00002.gguf")
+    assert resolve_model("qwen4", [str(tmp_path)]) == q.path
+    assert resolve_model("unsloth/x-GGUF:Q4", [str(tmp_path)]) == "unsloth/x-GGUF:Q4"
+
+
+def test_resolve_ambiguous(tmp_path: Path):
+    (tmp_path / "qwen-a.gguf").write_bytes(b"x")
+    (tmp_path / "qwen-b.gguf").write_bytes(b"x")
+    with pytest.raises(ValueError):
+        resolve_model("qwen", [str(tmp_path)])
+
+
+def test_load_config(tmp_path: Path, monkeypatch):
+    p = tmp_path / "c.toml"
+    p.write_text('[engine]\nport = 9000\n[defaults]\ncontext_length = 1024\n'
+                 '[models]\ndirs = ["D:\\\\Models"]\n[mcp]\nport = 9100\n')
+    monkeypatch.setenv("UNSLOTH_API_KEY", "sk-unsloth-env")
+    cfg = load_config(p)
+    assert cfg.engine.port == 9000 and cfg.defaults.context_length == 1024
+    assert cfg.model_dirs == ["D:\\Models"] and cfg.mcp.port == 9100
+    assert cfg.engine.api_key == "sk-unsloth-env"
+    p.write_text("[engine]\nbogus = 1\n")
+    with pytest.raises(ValueError):
+        load_config(p)

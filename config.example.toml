@@ -1,0 +1,32 @@
+# unsloth-mcp settings. Copy to %USERPROFILE%\.unsloth-mcp\config.toml
+# (or point UNSLOTH_MCP_CONFIG at another path).
+
+[engine]
+backend = "unsloth"              # or "llama-server" to run llama.cpp's server directly
+command = "unsloth"              # full path if it is not on PATH, e.g. 'C:\Users\you\.unsloth\bin\unsloth.exe'
+host = "127.0.0.1"               # "0.0.0.0" to serve other machines on your network
+port = 8888                      # the OpenAI/Anthropic API port that apps use
+api_key = ""                     # sk-unsloth-...; or set UNSLOTH_API_KEY. Empty: read from engine output
+extra_args = ["--disable-tools"] # keep Unsloth's built-in web/python/bash tools off for API use
+startup_timeout_s = 1800
+log_file = ""                    # empty: %TEMP%\unsloth-mcp-engine.log
+
+[models]
+dirs = ['D:\Models', 'D:\Unsloth']
+
+[defaults]
+# A name from list_local_models, a .gguf path, or a Hugging Face "repo:quant" spec.
+model = "Qwen4-35B-A3B"
+context_length = 524288          # 512K
+cache_type_k = "q8_0"            # f16 | q8_0 | q4_0 ("" = llama.cpp default)
+cache_type_v = "q8_0"
+parallel = 1                     # simultaneous requests; context is split between them
+mtp = true
+offload_engram = true
+flash_attn = true
+
+[mcp]
+host = "127.0.0.1"
+port = 8765                      # MCP endpoint: http://127.0.0.1:8765/mcp
+max_request_mb = 64
+autoload_on_start = false        # true: load the default model when the MCP server starts
