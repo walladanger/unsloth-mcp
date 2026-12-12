@@ -38,19 +38,73 @@ class LoadOptions:
     mtp: bool = False
     offload_engram: bool = False
     flash_attn: bool = True
+    gpus: list[str] = field(default_factory=list)  # names ("3090") or nvidia-smi indices
+    n_cpu_moe: int = 0  # MoE layers whose experts stay in system RAM
+    tensor_split: str = ""  # e.g. "1,1" to split evenly across the chosen GPUs
     extra_args: list[str] = field(default_factory=list)
 
 
-def build_command(cfg: Config, opts: LoadOptions) -> list[str]:
+def list_gpus() -> list[dict] | None:
+    """GPUs as nvidia-smi numbers them (PCI bus order), or None without nvidia-smi."""
+    try:
+        out = subprocess.run(
+            ["nvidia-smi", "--query-gpu=index,name,memory.used,memory.total,utilization.gpu",
+             "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=5, check=True,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    gpus = []
+    for line in out.strip().splitlines():
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) == 5:
+            gpus.append({"index": int(parts[0]), "name": parts[1], "used_mib": int(parts[2]),
+                         "total_mib": int(parts[3]), "util_pct": int(parts[4])})
+    return gpus
+
+
+def resolve_gpus(wanted: list[str], available: list[dict] | None) -> list[int]:
+    """Turn ["3090"] or ["0", "2"] into nvidia-smi indices. Empty list means "all GPUs"."""
+    if not wanted:
+        return []
+    out: list[int] = []
+    for w in wanted:
+        w = str(w).strip()
+        # Short numbers are GPU numbers; anything else ("3090", "RTX 3090") matches names.
+        if w.isdigit() and len(w) <= 2:
+            out.append(int(w))
+            continue
+        if available is None:
+            raise RuntimeError(f"Cannot match GPU name '{w}': nvidia-smi is not available. "
+                               "Use GPU numbers instead.")
+        hits = [g["index"] for g in available if w.lower() in g["name"].lower()]
+        if not hits:
+            names = ", ".join(f"{g['index']}: {g['name']}" for g in available)
+            raise RuntimeError(f"No GPU matches '{w}'. GPUs: {names}")
+        out += hits
+    return sorted(set(out))
+
+
+def build_env(gpu_indices: list[int]) -> dict[str, str]:
+    env = dict(os.environ)
+    if gpu_indices:
+        # Make CUDA number GPUs like nvidia-smi does, then expose only the chosen ones.
+        env["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
+        env["CUDA_VISIBLE_DEVICES"] = ",".join(str(i) for i in gpu_indices)
+    return env
+
+
+def build_command(cfg: Config, opts: LoadOptions, port: int) -> list[str]:
     e = cfg.engine
     is_local = Path(opts.model).is_file()
     base = list(e.command) if isinstance(e.command, list) else [e.command]
     if e.backend == "unsloth":
         cmd = base + ["run", "--model", opts.model, "-c", str(opts.context_length),
-               "-H", e.host, "-p", str(e.port)]
+                      "-H", e.host, "-p", str(port)]
     else:
         cmd = base + ["-m" if is_local else "-hf", opts.model,
-               "-c", str(opts.context_length), "--host", e.host, "--port", str(e.port), "--jinja"]
+                      "-c", str(opts.context_length), "--host", e.host, "--port", str(port),
+                      "--jinja"]
         if e.api_key:
             cmd += ["--api-key", e.api_key]
     # llama.cpp runtime flags; `unsloth run` passes these through to llama-server.
@@ -66,13 +120,20 @@ def build_command(cfg: Config, opts: LoadOptions) -> list[str]:
         cmd += ["--spec-type", "draft-mtp", "--spec-draft-n-max", "2"]
     if opts.offload_engram:
         cmd += ["-ot", "per_layer_token_embd=CPU"]
+    if opts.n_cpu_moe:
+        cmd += ["--n-cpu-moe", str(opts.n_cpu_moe)]
+    if opts.tensor_split:
+        cmd += ["--tensor-split", opts.tensor_split]
     cmd += list(e.extra_args) + list(opts.extra_args)
     return cmd
 
 
 class EngineSupervisor:
-    def __init__(self, cfg: Config):
+    def __init__(self, cfg: Config, name: str = "main", port: int | None = None):
         self.cfg = cfg
+        self.name = name
+        self.port = port if port is not None else cfg.engine.port
+        self.gpu_indices: list[int] = []
         self._proc: subprocess.Popen | None = None
         self._state: State = "stopped"
         self._error: str = ""
@@ -83,7 +144,18 @@ class EngineSupervisor:
         self._lock = threading.RLock()
         self._discovered_key: str = ""
         log = cfg.engine.log_file or os.path.join(tempfile.gettempdir(), "unsloth-mcp-engine.log")
-        self.log_path = log
+        root, ext = os.path.splitext(log)
+        self.log_path = log if name == "main" else f"{root}-{name}{ext or '.log'}"
+
+    @property
+    def base_url(self) -> str:
+        e = self.cfg.engine
+        host = "127.0.0.1" if e.host in ("0.0.0.0", "::") else e.host
+        return f"http://{host}:{self.port}"
+
+    @property
+    def active(self) -> bool:
+        return self._proc is not None
 
     # ---- helpers -------------------------------------------------------------------
     @property
@@ -108,7 +180,7 @@ class EngineSupervisor:
     def probe(self, timeout: float = 3.0) -> tuple[bool, list[str]]:
         """Return (answers, model ids) for the engine's /v1/models."""
         try:
-            r = httpx.get(f"{self.cfg.engine_base_url}/v1/models",
+            r = httpx.get(f"{self.base_url}/v1/models",
                           headers=self.headers(), timeout=timeout)
         except httpx.HTTPError:
             return False, []
@@ -122,7 +194,7 @@ class EngineSupervisor:
 
     def _port_busy(self) -> bool:
         try:
-            httpx.get(self.cfg.engine_base_url, timeout=1.5)
+            httpx.get(self.base_url, timeout=1.5)
             return True
         except httpx.HTTPError:
             return False
@@ -133,11 +205,12 @@ class EngineSupervisor:
             self.stop()
             if self._port_busy():
                 raise RuntimeError(
-                    f"Something else is already listening on {self.cfg.engine_base_url}. "
+                    f"Something else is already listening on {self.base_url}. "
                     "Close Unsloth Studio (or whatever uses that port), or change [engine] port."
                 )
-            cmd = build_command(self.cfg, opts)
-            kwargs: dict = {}
+            gpu_indices = resolve_gpus(opts.gpus, list_gpus() if opts.gpus else None)
+            cmd = build_command(self.cfg, opts, self.port)
+            kwargs: dict = {"env": build_env(gpu_indices)}
             if sys.platform == "win32":
                 kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
             self._logs.clear()
@@ -148,6 +221,7 @@ class EngineSupervisor:
             )
             threading.Thread(target=self._reader, args=(self._proc,), daemon=True).start()
             self._opts = opts
+            self.gpu_indices = gpu_indices
             self._state = "starting"
             self._started_at = time.time()
             self._ready_at = None
@@ -180,6 +254,7 @@ class EngineSupervisor:
             proc = self._proc
             self._proc = None
             self._opts = None
+            self.gpu_indices = []
             self._state = "stopped"
             self._started_at = self._ready_at = None
             if proc is None or proc.poll() is not None:
@@ -218,6 +293,7 @@ class EngineSupervisor:
         if proc is None and answers:
             state = "external"  # a server we did not start (e.g. Unsloth Studio opened by hand)
         return {
+            "instance": self.name,
             "state": state,
             "error": self._error or None,
             "managed_pid": proc.pid if proc is not None else None,
@@ -226,29 +302,11 @@ class EngineSupervisor:
             "seconds_since_start": round(time.time() - self._started_at, 1) if self._started_at else None,
             "load_seconds": round(self._ready_at - self._started_at, 1)
             if self._ready_at and self._started_at else None,
-            "engine_url": self.cfg.engine_base_url,
+            "engine_url": self.base_url,
+            "gpu_indices": self.gpu_indices or None,
             "api_key_known": bool(self.api_key),
             "log_file": self.log_path,
         }
 
     def logs(self, lines: int = 100) -> list[str]:
         return list(self._logs)[-lines:]
-
-
-def gpu_memory() -> list[dict] | None:
-    """NVIDIA GPU memory via nvidia-smi, or None if it is not available."""
-    try:
-        out = subprocess.run(
-            ["nvidia-smi", "--query-gpu=name,memory.used,memory.total,utilization.gpu",
-             "--format=csv,noheader,nounits"],
-            capture_output=True, text=True, timeout=5, check=True,
-        ).stdout
-    except (OSError, subprocess.SubprocessError):
-        return None
-    gpus = []
-    for line in out.strip().splitlines():
-        parts = [p.strip() for p in line.split(",")]
-        if len(parts) == 4:
-            gpus.append({"name": parts[0], "used_mib": int(parts[1]),
-                         "total_mib": int(parts[2]), "util_pct": int(parts[3])})
-    return gpus

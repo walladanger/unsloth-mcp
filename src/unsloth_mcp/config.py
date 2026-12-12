@@ -18,7 +18,7 @@ class EngineConfig:
     backend: Backend = "unsloth"
     command: str | list[str] = "unsloth"  # path to unsloth(.exe) or llama-server(.exe)
     host: str = "127.0.0.1"
-    port: int = 8888
+    port: int = 8888  # first model's API port; a second model gets 8889, and so on
     api_key: str = ""  # empty: picked up from the engine's startup output, if it prints one
     extra_args: list[str] = field(default_factory=lambda: ["--disable-tools"])
     startup_timeout_s: float = 1800.0
@@ -35,6 +35,9 @@ class LoadDefaults:
     mtp: bool = True  # Qwen4 multi-token-prediction draft decoding
     offload_engram: bool = True  # keep Qwen4 engram embeddings off the GPU
     flash_attn: bool = True
+    gpus: list[str] = field(default_factory=list)  # e.g. ["3090"]; empty = every GPU
+    n_cpu_moe: int = 0  # MoE layers whose experts stay in system RAM (0 = none)
+    tensor_split: str = ""
 
 
 @dataclass
@@ -43,6 +46,7 @@ class McpConfig:
     port: int = 8765
     max_request_mb: int = 64
     autoload_on_start: bool = False
+    max_models: int = 2  # models loaded at once; each gets its own port from [engine] port up
 
 
 @dataclass
@@ -51,11 +55,6 @@ class Config:
     defaults: LoadDefaults = field(default_factory=LoadDefaults)
     model_dirs: list[str] = field(default_factory=list)
     mcp: McpConfig = field(default_factory=McpConfig)
-
-    @property
-    def engine_base_url(self) -> str:
-        host = "127.0.0.1" if self.engine.host in ("0.0.0.0", "::") else self.engine.host
-        return f"http://{host}:{self.engine.port}"
 
 
 def _apply(obj: Any, data: dict[str, Any], section: str) -> None:

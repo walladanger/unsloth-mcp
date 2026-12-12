@@ -1,8 +1,9 @@
 # unsloth-mcp
 
 An MCP server that lets other apps control a local Unsloth inference engine, so Unsloth can
-replace LM Studio and Ollama. It runs one model at a time, for example
-Qwen4-35B-A3B UD-Q8_K_XL with 512K context.
+replace LM Studio and Ollama. It runs one large model across both GPUs (for example
+Qwen4-35B-A3B UD-Q8_K_XL with 512K context) or two smaller models side by side, each on its
+own GPU and its own API port.
 
 There are two ways an app uses it:
 
@@ -21,14 +22,26 @@ waits until the model answers, and stops the whole process tree to unload.
 
 | Tool | What it does |
 |---|---|
-| `server_status` | State (stopped / starting / ready / failed / external), loaded model, settings, load time, GPU memory |
+| `server_status` | Each loaded model: state (starting / ready / failed), settings, port, GPUs, load time; plus memory on every GPU |
 | `list_local_models` | GGUF files in your model folders (split files grouped, mmproj skipped) |
-| `load_model` | Restart the engine with a model, context length, KV cache type, parallel slots, MTP, engram offload, extra llama-server flags |
-| `unload_model` | Stop the engine and free VRAM and RAM |
-| `chat` | Chat request to the loaded model, with Qwen thinking on or off |
+| `load_model` | Load a model into a named instance (`main` by default) with context length, GPUs, KV cache type, MoE expert offload, MTP, engram offload, extra llama-server flags |
+| `unload_model` | Stop one instance, or all of them, and free VRAM and RAM |
+| `chat` | Chat request to an instance, with Qwen thinking on or off |
 | `complete` | Raw text completion |
-| `get_logs` | Recent engine output, which is useful when a load fails |
-| `connection_info` | OpenAI and Anthropic base URLs and model id for other apps |
+| `get_logs` | An instance's recent engine output, for when a load fails |
+| `connection_info` | OpenAI and Anthropic base URLs and model id for each loaded model |
+
+## One big model or two smaller ones
+
+- **One big model:** `load_model()` uses the defaults: your Qwen4 file, 512K, both 3090s.
+- **Two models:** give each one its own instance name and GPU, for example
+  `load_model(model="<first>", instance="main", gpus=["1"])` and
+  `load_model(model="<second>", instance="small", gpus=["2"])`.
+  The first gets port 8888 and the second 8889. `server_status` shows the GPU numbers, and
+  `load_model` warns if two models share a GPU.
+- GPUs are picked by name fragment (`"3090"`) or by nvidia-smi number. The server sets
+  `CUDA_DEVICE_ORDER=PCI_BUS_ID` so the numbers match nvidia-smi, and the 4070 is never used
+  unless you name it.
 
 ## Install (Windows)
 
@@ -90,6 +103,18 @@ base URL and key above.
 The ChatGPT and Claude apps (web and desktop) always use their own cloud model for the chat
 itself. They can use the local model only through this MCP server's `chat` tool.
 
+## Will the 62GB model fit? (2x 3090 = 48GB VRAM, 64GB RAM)
+
+This is not tested yet, and the numbers below are estimates. The Q8 file is 62GB. About 20GB
+of it is Qwen4's engram embeddings, which `offload_engram` keeps in system RAM, so roughly
+42GB goes to the two GPUs. That leaves about 6GB of VRAM for the 512K KV cache and working
+buffers. That may be enough if Qwen4 keeps the hybrid linear attention of Qwen3.5/3.6, but it
+must be measured. If the load fails with out-of-memory:
+
+1. Raise `n_cpu_moe` (try 4, then 8). Some MoE experts move to RAM. It's slower, but it fits.
+2. Use `cache_type_k`/`cache_type_v = "q4_0"`, or a smaller `context_length`.
+3. Use the UD-Q6_K_XL file (52GB) instead of Q8.
+
 ## Settings that matter for 512K context
 
 All of these can be set in `config.toml` defaults or per `load_model` call.
@@ -105,13 +130,14 @@ All of these can be set in `config.toml` defaults or per `load_model` call.
 - `offload_engram`: keeps Qwen4's 20B engram embeddings in system RAM. Unsloth says this
   saves about 30% of VRAM.
 
-## If `unsloth run` will not take a local file
+## If `unsloth run` will not take a local file, or two copies conflict
 
 The default passes your local GGUF path to `unsloth run --model`. If your Unsloth version
 only accepts Hugging Face names, you have two options. You can set `model` to
 `unsloth/Qwen4-35B-A3B-GGUF:UD-Q8_K_XL`, which uses Unsloth's download cache. Or you can set
 `backend = "llama-server"` and point `command` at the `llama-server.exe` that ships with
-Unsloth, which loads the file directly.
+Unsloth, which loads the file directly. The same switch helps if two `unsloth run`
+processes at once turn out to clash, which hasn't been tested yet.
 
 ## Development
 

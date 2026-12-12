@@ -5,7 +5,7 @@
 backend = "unsloth"              # or "llama-server" to run llama.cpp's server directly
 command = "unsloth"              # full path if it is not on PATH, e.g. 'C:\Users\you\.unsloth\bin\unsloth.exe'
 host = "127.0.0.1"               # "0.0.0.0" to serve other machines on your network
-port = 8888                      # the OpenAI/Anthropic API port that apps use
+port = 8888                      # API port apps use for the first model; a second model gets 8889
 api_key = ""                     # sk-unsloth-...; or set UNSLOTH_API_KEY. Empty: read from engine output
 extra_args = ["--disable-tools"] # keep Unsloth's built-in web/python/bash tools off for API use
 startup_timeout_s = 1800
@@ -24,9 +24,14 @@ parallel = 1                     # simultaneous requests; context is split betwe
 mtp = true
 offload_engram = true
 flash_attn = true
+gpus = ["3090"]                  # both RTX 3090s; keeps the 4070 (display GPU) out
+n_cpu_moe = 0                    # raise (e.g. 4, 8, 12) if the model runs out of VRAM: those
+                                 # layers' MoE experts move to system RAM, slower but it fits
+tensor_split = ""                # e.g. "1,1"; empty lets llama.cpp split by free memory
 
 [mcp]
 host = "127.0.0.1"
 port = 8765                      # MCP endpoint: http://127.0.0.1:8765/mcp
 max_request_mb = 64
 autoload_on_start = false        # true: load the default model when the MCP server starts
+max_models = 2                   # models loaded at the same time (one big, or two smaller)

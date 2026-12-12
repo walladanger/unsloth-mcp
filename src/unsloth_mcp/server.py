@@ -1,7 +1,9 @@
-"""MCP server: tools that let other apps run and query a local Unsloth engine."""
+"""MCP server: tools that let other apps run and query local Unsloth engines."""
 
 from __future__ import annotations
 
+import functools
+import threading
 import time
 from contextlib import asynccontextmanager
 from typing import Any
@@ -9,95 +11,188 @@ from typing import Any
 import anyio
 import httpx
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 
 from .config import Config
 from .models import resolve_model, scan_model_dirs
-from .supervisor import EngineSupervisor, LoadOptions, gpu_memory
+from .supervisor import EngineSupervisor, LoadOptions, list_gpus
 
 INSTRUCTIONS = """\
-Controls a local Unsloth (llama.cpp) inference engine that serves one model at a time.
-Call server_status first. load_model restarts the engine with a model and context size;
-loading a large model can take minutes, so poll server_status until state is "ready".
-chat and complete send a request to the loaded model. Apps that need a normal
-OpenAI- or Anthropic-style endpoint should use connection_info instead of chat.
+Controls local Unsloth (llama.cpp) inference engines. Up to a configured number of models
+can be loaded at once; each is a named "instance" (default "main") with its own API port.
+Call server_status first. load_model (re)starts an instance with a model and context size;
+loading a large model can take minutes, so poll server_status until its state is "ready".
+chat and complete send a request to an instance. Apps that need a normal OpenAI- or
+Anthropic-style endpoint should use connection_info instead of chat.
 """
 
 
-def build_server(cfg: Config) -> tuple[MCPServer, EngineSupervisor]:
-    sup = EngineSupervisor(cfg)
+def user_errors(fn):
+    """Show our own error messages to the client (the SDK hides unexpected exceptions)."""
+
+    @functools.wraps(fn)
+    async def wrapper(*args, **kwargs):
+        try:
+            return await fn(*args, **kwargs)
+        except (RuntimeError, ValueError, TimeoutError, OSError, httpx.HTTPError) as exc:
+            raise ToolError(str(exc) or exc.__class__.__name__) from exc
+
+    return wrapper
+
+
+class EngineManager:
+    """Named engine instances, each on its own port."""
+
+    def __init__(self, cfg: Config):
+        self.cfg = cfg
+        self._instances: dict[str, EngineSupervisor] = {}
+        self._lock = threading.RLock()
+
+    def get(self, name: str) -> EngineSupervisor:
+        sup = self._instances.get(name)
+        if sup is None or not sup.active:
+            loaded = [n for n, s in self._instances.items() if s.active]
+            raise ValueError(f"No model is loaded as '{name}'. Loaded: {loaded or 'none'}.")
+        return sup
+
+    def all(self) -> list[EngineSupervisor]:
+        return list(self._instances.values())
+
+    def acquire(self, name: str, gpu_indices_hint: list[str]) -> EngineSupervisor:
+        """Return the supervisor for `name`, creating it on a free port if needed."""
+        with self._lock:
+            sup = self._instances.get(name)
+            if sup is not None:
+                return sup
+            active = [s for s in self._instances.values() if s.active]
+            if len(active) >= self.cfg.mcp.max_models:
+                names = ", ".join(s.name for s in active)
+                raise RuntimeError(
+                    f"{len(active)} models are already loaded ({names}); the limit is "
+                    f"{self.cfg.mcp.max_models}. Unload one first, or reuse its instance name."
+                )
+            # drop idle supervisors so their ports can be reused
+            for n in [n for n, s in self._instances.items() if not s.active]:
+                del self._instances[n]
+            used = {s.port for s in self._instances.values()}
+            port = next(p for p in range(self.cfg.engine.port, self.cfg.engine.port + 100)
+                        if p not in used)
+            sup = EngineSupervisor(self.cfg, name=name, port=port)
+            self._instances[name] = sup
+            return sup
+
+    def gpu_conflicts(self, name: str, gpu_indices: list[int]) -> list[str]:
+        out = []
+        for s in self._instances.values():
+            if s.name == name or not s.active:
+                continue
+            if not gpu_indices or not s.gpu_indices or set(gpu_indices) & set(s.gpu_indices):
+                out.append(s.name)
+        return out
+
+    def stop_all(self) -> None:
+        for s in self.all():
+            s.stop()
+
+
+def build_server(cfg: Config) -> tuple[MCPServer, EngineManager]:
+    mgr = EngineManager(cfg)
+    d = cfg.defaults
+
+    def default_opts(model: str) -> LoadOptions:
+        return LoadOptions(
+            model=model, context_length=d.context_length, cache_type_k=d.cache_type_k,
+            cache_type_v=d.cache_type_v, parallel=d.parallel, mtp=d.mtp,
+            offload_engram=d.offload_engram, flash_attn=d.flash_attn, gpus=list(d.gpus),
+            n_cpu_moe=d.n_cpu_moe, tensor_split=d.tensor_split,
+        )
 
     @asynccontextmanager
     async def lifespan(_server: MCPServer):
         if cfg.mcp.autoload_on_start:
-            d = cfg.defaults
-            opts = LoadOptions(
-                model=resolve_model(d.model, cfg.model_dirs), context_length=d.context_length,
-                cache_type_k=d.cache_type_k, cache_type_v=d.cache_type_v, parallel=d.parallel,
-                mtp=d.mtp, offload_engram=d.offload_engram, flash_attn=d.flash_attn,
-            )
-            await anyio.to_thread.run_sync(sup.start, opts)
+            spec = resolve_model(d.model, cfg.model_dirs)
+            sup = mgr.acquire("main", d.gpus)
+            await anyio.to_thread.run_sync(sup.start, default_opts(spec))
         try:
             yield {}
         finally:
-            await anyio.to_thread.run_sync(sup.stop)
+            await anyio.to_thread.run_sync(mgr.stop_all)
 
     mcp = MCPServer(name="unsloth", instructions=INSTRUCTIONS, lifespan=lifespan)
 
     @mcp.tool()
+    @user_errors
     async def server_status() -> dict[str, Any]:
-        """Report whether a model is loaded and ready, which one, its settings, and GPU memory."""
-        status = await anyio.to_thread.run_sync(sup.status)
-        status["gpus"] = await anyio.to_thread.run_sync(gpu_memory)
-        return status
+        """Report each loaded model (instance): state, model, settings, port, and GPU memory."""
+        instances = [await anyio.to_thread.run_sync(s.status) for s in mgr.all()]
+        return {
+            "max_models": cfg.mcp.max_models,
+            "instances": instances,
+            "gpus": await anyio.to_thread.run_sync(list_gpus),
+        }
 
     @mcp.tool()
+    @user_errors
     async def list_local_models() -> dict[str, Any]:
         """List GGUF model files found in the configured model folders."""
         models = await anyio.to_thread.run_sync(scan_model_dirs, cfg.model_dirs)
-        return {"folders": cfg.model_dirs, "default_model": cfg.defaults.model,
+        return {"folders": cfg.model_dirs, "default_model": d.model,
                 "models": [m.as_dict() for m in models]}
 
     @mcp.tool()
+    @user_errors
     async def load_model(
         model: str | None = None,
+        instance: str = "main",
         context_length: int | None = None,
+        gpus: list[str] | None = None,
         cache_type_k: str | None = None,
         cache_type_v: str | None = None,
+        n_cpu_moe: int | None = None,
+        tensor_split: str | None = None,
         parallel: int | None = None,
         mtp: bool | None = None,
         offload_engram: bool | None = None,
         extra_args: list[str] | None = None,
         wait_seconds: int = 60,
     ) -> dict[str, Any]:
-        """Load a model, replacing whatever is loaded now (the engine restarts).
+        """Load a model into a named instance, replacing what that instance had loaded.
 
         model: a name from list_local_models, a path to a .gguf file, or a Hugging Face
           spec such as "unsloth/Qwen4-35B-A3B-GGUF:UD-Q8_K_XL". Omit for the configured default.
-        context_length: total context in tokens, e.g. 524288 for 512K. Shared by all slots.
-        cache_type_k / cache_type_v: KV cache type: f16, q8_0 or q4_0 ("" for f16).
-          Quantized cache cuts KV memory at long context.
-        parallel: number of requests served at once; each gets context_length / parallel.
+        instance: a name for this loaded model ("main" by default). Use a second name,
+          e.g. "small", to load another model alongside it; each gets its own API port.
+        context_length: total context in tokens, e.g. 524288 for 512K.
+        gpus: GPUs to use, by name fragment or nvidia-smi number, e.g. ["3090"] or ["1"].
+          Two models at once should each get their own GPU.
+        cache_type_k / cache_type_v: KV cache type f16, q8_0 or q4_0 ("" for f16).
+        n_cpu_moe: number of MoE layers whose experts stay in system RAM. Raise it if the
+          model does not fit in VRAM; lower it for speed.
+        tensor_split: how to split layers across the chosen GPUs, e.g. "1,1".
+        parallel: requests served at once; each gets context_length / parallel.
         mtp: multi-token-prediction draft decoding (faster on Qwen4).
         offload_engram: keep Qwen4's engram embeddings in system RAM to save VRAM.
         extra_args: more llama-server flags, passed through as given.
         wait_seconds: how long to wait for the model to be ready before returning.
           The load continues in the background after that; poll server_status.
         """
-        d = cfg.defaults
         spec = await anyio.to_thread.run_sync(resolve_model, model or d.model, cfg.model_dirs)
-        opts = LoadOptions(
-            model=spec,
-            context_length=context_length or d.context_length,
-            cache_type_k=d.cache_type_k if cache_type_k is None else cache_type_k,
-            cache_type_v=d.cache_type_v if cache_type_v is None else cache_type_v,
-            parallel=parallel or d.parallel,
-            mtp=d.mtp if mtp is None else mtp,
-            offload_engram=d.offload_engram if offload_engram is None else offload_engram,
-            flash_attn=d.flash_attn,
-            extra_args=extra_args or [],
-        )
+        opts = default_opts(spec)
+        for key, val in dict(
+            context_length=context_length, gpus=gpus, cache_type_k=cache_type_k,
+            cache_type_v=cache_type_v, n_cpu_moe=n_cpu_moe, tensor_split=tensor_split,
+            parallel=parallel, mtp=mtp, offload_engram=offload_engram,
+        ).items():
+            if val is not None:
+                setattr(opts, key, val)
+        opts.extra_args = extra_args or []
+
+        sup = mgr.acquire(instance, opts.gpus)
         cmd = await anyio.to_thread.run_sync(sup.start, opts)
-        result: dict[str, Any] = {"command": cmd}
+        result: dict[str, Any] = {"instance": instance, "command": cmd}
+        if shared := mgr.gpu_conflicts(instance, sup.gpu_indices):
+            result["warning"] = (f"This model shares GPUs with {shared}. Both may not fit; "
+                                 "give each model its own GPU with the gpus option.")
         if wait_seconds > 0:
             try:
                 await anyio.to_thread.run_sync(sup.wait_ready, float(wait_seconds))
@@ -109,14 +204,20 @@ def build_server(cfg: Config) -> tuple[MCPServer, EngineSupervisor]:
         return result
 
     @mcp.tool()
-    async def unload_model() -> dict[str, Any]:
-        """Stop the engine and free GPU and system memory."""
-        stopped = await anyio.to_thread.run_sync(sup.stop)
-        return {"stopped": stopped, "status": await anyio.to_thread.run_sync(sup.status)}
+    @user_errors
+    async def unload_model(instance: str | None = None) -> dict[str, Any]:
+        """Stop one instance (by name), or every loaded model if no name is given."""
+        targets = [mgr.get(instance)] if instance else [s for s in mgr.all() if s.active]
+        stopped = []
+        for s in targets:
+            if await anyio.to_thread.run_sync(s.stop):
+                stopped.append(s.name)
+        return {"stopped": stopped}
 
-    async def _post(path: str, body: dict[str, Any]) -> dict[str, Any]:
+    async def _post(instance: str, path: str, body: dict[str, Any]) -> dict[str, Any]:
+        sup = mgr.get(instance)
         async with httpx.AsyncClient(timeout=httpx.Timeout(3600.0, connect=10.0)) as client:
-            r = await client.post(f"{cfg.engine_base_url}{path}", json=body, headers=sup.headers())
+            r = await client.post(f"{sup.base_url}{path}", json=body, headers=sup.headers())
         if r.status_code >= 400:
             raise RuntimeError(f"Engine returned {r.status_code}: {r.text[:2000]}")
         return r.json()
@@ -128,17 +229,19 @@ def build_server(cfg: Config) -> tuple[MCPServer, EngineSupervisor]:
         return body
 
     @mcp.tool()
+    @user_errors
     async def chat(
         prompt: str | None = None,
         messages: list[dict[str, Any]] | None = None,
         system: str | None = None,
+        instance: str = "main",
         max_tokens: int = 4096,
         temperature: float | None = None,
         top_p: float | None = None,
         top_k: int | None = None,
         enable_thinking: bool | None = None,
     ) -> dict[str, Any]:
-        """Send a chat request to the loaded model and return its reply.
+        """Send a chat request to a loaded model and return its reply.
 
         Give either prompt (one user message) or messages (OpenAI-style list of
         {"role", "content"}). enable_thinking turns Qwen's reasoning mode on or off.
@@ -157,7 +260,7 @@ def build_server(cfg: Config) -> tuple[MCPServer, EngineSupervisor]:
         if enable_thinking is not None:
             body["chat_template_kwargs"] = {"enable_thinking": enable_thinking}
         t0 = time.time()
-        data = await _post("/v1/chat/completions", body)
+        data = await _post(instance, "/v1/chat/completions", body)
         choice = (data.get("choices") or [{}])[0]
         msg = choice.get("message", {})
         return {
@@ -170,39 +273,52 @@ def build_server(cfg: Config) -> tuple[MCPServer, EngineSupervisor]:
         }
 
     @mcp.tool()
+    @user_errors
     async def complete(
         prompt: str,
+        instance: str = "main",
         max_tokens: int = 1024,
         temperature: float | None = None,
         top_p: float | None = None,
         top_k: int | None = None,
         stop: list[str] | None = None,
     ) -> dict[str, Any]:
-        """Raw text completion (no chat template) from the loaded model."""
+        """Raw text completion (no chat template) from a loaded model."""
         body = _sampling({"prompt": prompt, "max_tokens": max_tokens, "stream": False},
                          temperature=temperature, top_p=top_p, top_k=top_k, stop=stop)
-        data = await _post("/v1/completions", body)
+        data = await _post(instance, "/v1/completions", body)
         choice = (data.get("choices") or [{}])[0]
         return {"text": choice.get("text"), "finish_reason": choice.get("finish_reason"),
                 "usage": data.get("usage")}
 
     @mcp.tool()
-    async def get_logs(lines: int = 100) -> dict[str, Any]:
-        """Return the engine's most recent output lines (useful when a load fails)."""
-        return {"log_file": sup.log_path, "lines": sup.logs(max(1, min(lines, 2000)))}
+    @user_errors
+    async def get_logs(instance: str = "main", lines: int = 100) -> dict[str, Any]:
+        """Return an instance's most recent engine output (useful when a load fails)."""
+        sup = next((s for s in mgr.all() if s.name == instance), None)
+        if sup is None:
+            return {"instance": instance, "lines": [], "note": "No such instance."}
+        return {"instance": instance, "log_file": sup.log_path,
+                "lines": sup.logs(max(1, min(lines, 2000)))}
 
     @mcp.tool()
+    @user_errors
     async def connection_info() -> dict[str, Any]:
-        """How other apps reach the loaded model directly over the OpenAI or Anthropic API."""
-        status = await anyio.to_thread.run_sync(sup.status)
-        model_id = (status["served_models"] or [None])[0]
-        base = cfg.engine_base_url
-        return {
-            "openai_base_url": f"{base}/v1",
-            "anthropic_base_url": base,
-            "model_id": model_id,
-            "api_key_known": bool(sup.api_key),
-            "note": "Use the engine's API key (sk-unsloth-...) as the Bearer token / API key.",
-        }
+        """How other apps reach each loaded model directly over the OpenAI or Anthropic API."""
+        out = []
+        for s in mgr.all():
+            if not s.active:
+                continue
+            st = await anyio.to_thread.run_sync(s.status)
+            out.append({
+                "instance": s.name,
+                "state": st["state"],
+                "openai_base_url": f"{s.base_url}/v1",
+                "anthropic_base_url": s.base_url,
+                "model_id": (st["served_models"] or [None])[0],
+                "api_key_known": bool(s.api_key),
+            })
+        return {"models": out,
+                "note": "Use the engine's API key (sk-unsloth-...) as the Bearer token / API key."}
 
-    return mcp, sup
+    return mcp, mgr

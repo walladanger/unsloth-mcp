@@ -26,6 +26,8 @@ ap.add_argument("--crash", action="store_true")
 args, rest = ap.parse_known_args()
 
 print(f"fake engine args: {sys.argv[1:]}", flush=True)
+print(f"CUDA_VISIBLE_DEVICES={os.environ.get('CUDA_VISIBLE_DEVICES')} "
+      f"CUDA_DEVICE_ORDER={os.environ.get('CUDA_DEVICE_ORDER')}", flush=True)
 if args.crash:
     print("error: failed to load model", flush=True)
     sys.exit(3)
@@ -72,11 +74,11 @@ class H(BaseHTTPRequestHandler):
             last = req["messages"][-1]["content"]
             return self._send(200, {
                 "model": args.model,
-                "choices": [{"message": {"role": "assistant", "content": f"echo: {last}",
+                "choices": [{"message": {"role": "assistant", "content": f"echo: {last}", "port": args.port,
                                          "reasoning_content": "thinking" if req.get(
                                              "chat_template_kwargs", {}).get("enable_thinking") else None},
                              "finish_reason": "stop"}],
-                "usage": {"prompt_tokens": 3, "completion_tokens": 2, "ctx": args.c},
+                "usage": {"prompt_tokens": 3, "completion_tokens": 2, "ctx": args.c, "port": args.port},
             })
         if self.path == "/v1/completions":
             return self._send(200, {"choices": [{"text": req["prompt"] + " world", "finish_reason": "stop"}],

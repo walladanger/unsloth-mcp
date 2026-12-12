@@ -4,14 +4,14 @@ import pytest
 
 from unsloth_mcp.config import Config, load_config
 from unsloth_mcp.models import resolve_model, scan_model_dirs
-from unsloth_mcp.supervisor import LoadOptions, build_command
+from unsloth_mcp.supervisor import LoadOptions, build_command, build_env, resolve_gpus
 
 
 def test_build_command_unsloth_defaults():
     cfg = Config()
     opts = LoadOptions(model="unsloth/Qwen4-35B-A3B-GGUF:UD-Q8_K_XL", context_length=524288,
                        cache_type_k="q8_0", cache_type_v="q8_0", mtp=True, offload_engram=True)
-    cmd = build_command(cfg, opts)
+    cmd = build_command(cfg, opts, 8888)
     assert cmd[:4] == ["unsloth", "run", "--model", "unsloth/Qwen4-35B-A3B-GGUF:UD-Q8_K_XL"]
     s = " ".join(cmd)
     assert "-c 524288" in s and "-p 8888" in s and "-H 127.0.0.1" in s
@@ -29,9 +29,12 @@ def test_build_command_llama_server_local(tmp_path: Path):
     cfg.engine.command = "llama-server"
     cfg.engine.api_key = "k"
     cfg.engine.extra_args = []
-    cmd = build_command(cfg, LoadOptions(model=str(f), context_length=1000, parallel=4))
+    cmd = build_command(cfg, LoadOptions(model=str(f), context_length=1000, parallel=4,
+                                         n_cpu_moe=12, tensor_split="1,1"), 8889)
     assert cmd[:3] == ["llama-server", "-m", str(f)]
     assert "--api-key" in cmd and "--jinja" in cmd and "--parallel" in cmd
+    s = " ".join(cmd)
+    assert "--port 8889" in s and "--n-cpu-moe 12" in s and "--tensor-split 1,1" in s
 
 
 def test_scan_groups_shards_and_skips_mmproj(tmp_path: Path):
@@ -69,3 +72,25 @@ def test_load_config(tmp_path: Path, monkeypatch):
     p.write_text("[engine]\nbogus = 1\n")
     with pytest.raises(ValueError):
         load_config(p)
+
+
+GPUS = [
+    {"index": 0, "name": "NVIDIA GeForce RTX 4070"},
+    {"index": 1, "name": "NVIDIA GeForce RTX 3090"},
+    {"index": 2, "name": "NVIDIA GeForce RTX 3090"},
+]
+
+
+def test_resolve_gpus_by_name_excludes_4070():
+    assert resolve_gpus(["3090"], GPUS) == [1, 2]
+    assert resolve_gpus(["2"], None) == [2]
+    assert resolve_gpus([], None) == []
+    with pytest.raises(RuntimeError):
+        resolve_gpus(["4090"], GPUS)
+    with pytest.raises(RuntimeError):
+        resolve_gpus(["3090"], None)
+
+
+def test_build_env():
+    env = build_env([1, 2])
+    assert env["CUDA_VISIBLE_DEVICES"] == "1,2" and env["CUDA_DEVICE_ORDER"] == "PCI_BUS_ID"
