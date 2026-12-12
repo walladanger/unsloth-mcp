@@ -25,6 +25,13 @@ waits until the model answers, and stops the whole process tree to unload.
   preset fits right now. From there you can load a model (choosing the model, instance name,
   GPUs, preset and an optional context length), unload it, see its logs, and copy the URLs
   your apps need. It only answers on your own PC and refuses requests from other websites.
+- **Panel styles:** the Style menu at the top right switches the look, and each browser
+  remembers its choice. The styles come from your own design systems. SmolAgent is the
+  default, and it follows your system's light or dark setting, or you can pin it to light or
+  dark. The Revline styles are Garage, Telemetry, Studio Day and Studio Night, with colours
+  taken from Revline's `RevTokens` presets. `[mcp] panel_style` in `config.toml` sets the
+  default. The fonts (Barlow, JetBrains Mono, DM Sans; SIL OFL) are bundled, so the panel
+  works offline.
 - **`config.toml`** (`%USERPROFILE%\.unsloth-mcp\config.toml`): your defaults and the presets.
   Edit it in a text editor and restart `unsloth-mcp`.
 - **MCP tools:** any connected app (Claude Code, Codex and so on) can do everything the

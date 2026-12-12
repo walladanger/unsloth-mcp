@@ -49,6 +49,7 @@ preset = "auto"
 dirs = [{q(str(models))}]
 [mcp]
 port = {mport}
+panel_style = "revline-telemetry"
 [presets.full]
 description = "512K"
 min_free_vram_gb = 46
@@ -257,6 +258,15 @@ def test_control_panel(server):
     base = f"http://127.0.0.1:{mport}"
     page = httpx.get(base + "/")
     assert page.status_code == 200 and "Unsloth control panel" in page.text
+    assert 'data-style="revline-telemetry"' in page.text  # [mcp] panel_style
+    css = httpx.get(base + "/static/panel.css")
+    assert css.status_code == 200 and "revline-studio-night" in css.text
+    assert httpx.get(base + "/static/panel.js").status_code == 200
+    font = httpx.get(base + "/static/fonts/barlow-latin-400-normal.woff2")
+    assert font.status_code == 200 and font.headers["content-type"] == "font/woff2"
+    assert httpx.get(base + "/static/../server.py").status_code == 404
+    assert httpx.get(base + "/static/%2e%2e/server.py").status_code == 404
+    assert httpx.get(base + "/static/fonts/../../config.py").status_code == 404
     st = httpx.get(base + "/api/state").json()
     assert st["presets"]["auto_would_pick"] == "full"
     assert st["models"]["models"][0]["name"] == "Qwen4-35B-A3B-UD-Q8_K_XL"

@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en" data-style="smolagent">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unsloth control panel</title>
+<script>
+  // apply the saved style before first paint
+  try { const s = localStorage.getItem("unsloth-panel-style"); if (s) document.documentElement.dataset.style = s; } catch (e) {}
+</script>
+<link rel="stylesheet" href="static/panel.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
+    Unsloth control
+  </div>
+  <div class="pill" id="statusPill"><span class="dot" id="statusDot"></span><span id="statusText">Connecting…</span></div>
+  <label class="stylepick">Style
+    <select id="stylePick" aria-label="Visual style">
+      <optgroup label="SmolAgent">
+        <option value="smolagent">SmolAgent (follows system)</option>
+        <option value="smolagent-light">SmolAgent Light</option>
+        <option value="smolagent-dark">SmolAgent Dark</option>
+      </optgroup>
+      <optgroup label="Revline">
+        <option value="revline-garage">Revline Garage</option>
+        <option value="revline-telemetry">Revline Telemetry</option>
+        <option value="revline-studio-day">Revline Studio Day</option>
+        <option value="revline-studio-night">Revline Studio Night</option>
+      </optgroup>
+    </select>
+  </label>
+</header>
+
+<main>
+  <div class="col">
+    <section class="card">
+      <h2>Loaded models</h2>
+      <div id="instances"><span class="muted">Loading…</span></div>
+    </section>
+    <section class="card">
+      <h2>Connect your apps</h2>
+      <div id="conn"><span class="muted">Nothing loaded.</span></div>
+    </section>
+  </div>
+  <div class="col">
+    <section class="card">
+      <h2>Load a model</h2>
+      <label class="lbl" for="model">Model</label>
+      <select id="model"></select>
+      <div class="grid2">
+        <div><label class="lbl" for="instance">Instance name</label><input id="instance" value="main"></div>
+        <div><label class="lbl" for="gpus">GPUs</label><input id="gpus" placeholder="3090"></div>
+      </div>
+      <label class="lbl" for="preset">Preset</label>
+      <select id="preset"></select>
+      <label class="lbl" for="ctx">Context length (optional, overrides the preset)</label>
+      <input id="ctx" type="number" min="1024" step="1024" placeholder="e.g. 524288">
+      <button id="loadBtn" class="pri">Load model</button>
+      <div id="msg" class="muted" role="status"></div>
+    </section>
+    <section class="card">
+      <h2>Presets right now</h2>
+      <div id="presets"><span class="muted">Loading…</span></div>
+    </section>
+  </div>
+  <div class="col">
+    <section class="card">
+      <h2>Memory</h2>
+      <div id="mem"><span class="muted">Loading…</span></div>
+    </section>
+    <section class="card" id="logBox" hidden>
+      <h2 id="logTitle">Logs</h2>
+      <pre id="logs"></pre>
+    </section>
+  </div>
+</main>
+<script src="static/panel.js"></script>
+</body>
+</html>
