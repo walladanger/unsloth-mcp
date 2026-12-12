@@ -1,5 +1,6 @@
 """Run the real MCP server over HTTP against the fake engine, using the MCP client."""
 
+import json
 import os
 import socket
 import subprocess
@@ -8,6 +9,7 @@ import time
 from pathlib import Path
 
 import anyio
+import httpx
 import psutil
 import pytest
 from mcp.client.session import ClientSession
@@ -31,22 +33,45 @@ def server(tmp_path: Path):
     (models / "Qwen4-35B-A3B-UD-Q8_K_XL.gguf").write_bytes(b"x" * 100)
     eport, mport = free_port(), free_port()
     cfg = tmp_path / "config.toml"
-    cmd = [sys.executable, str(FAKE)]
-    cfg.write_text(
-        f"[engine]\ncommand = {cmd!r}\nport = {eport}\nstartup_timeout_s = 30\n"
-        f"log_file = {str(tmp_path / 'engine.log')!r}\n"
-        f"[defaults]\nmodel = 'Qwen4'\ncontext_length = 524288\n"
-        f"[models]\ndirs = [{str(models)!r}]\n"
-        f"[mcp]\nport = {mport}\n".replace('"', "'").replace("['", '["').replace("']", '"]')
-        .replace("', '", '", "')
-    )
+    q = json.dumps  # a JSON string is a valid TOML basic string
+    cmd = "[" + ", ".join(q(x) for x in [sys.executable, str(FAKE)]) + "]"
+    cfg.write_text(f"""
+[engine]
+command = {cmd}
+port = {eport}
+startup_timeout_s = 30
+log_file = {q(str(tmp_path / "engine.log"))}
+[defaults]
+model = "Qwen4"
+gpus = ["3090"]
+preset = "auto"
+[models]
+dirs = [{q(str(models))}]
+[mcp]
+port = {mport}
+[presets.full]
+description = "512K"
+min_free_vram_gb = 46
+context_length = 524288
+cache_type_k = "q8_0"
+cache_type_v = "q8_0"
+[presets.lean]
+description = "256K"
+context_length = 262144
+cache_type_k = "q4_0"
+cache_type_v = "q4_0"
+n_cpu_moe = 4
+""")
     bindir = tmp_path / "bin"
     bindir.mkdir()
+    used = tmp_path / "gpu_used_mib"
+    used.write_text("10")
     smi = bindir / "nvidia-smi"
     smi.write_text("#!/bin/sh\n"
-                   "echo '0, NVIDIA GeForce RTX 4070, 900, 12282, 3'\n"
-                   "echo '1, NVIDIA GeForce RTX 3090, 10, 24576, 0'\n"
-                   "echo '2, NVIDIA GeForce RTX 3090, 10, 24576, 0'\n")
+                   f"U=$(cat {used})\n"
+                   "echo \"0, NVIDIA GeForce RTX 4070, 900, 12282, 3\"\n"
+                   "echo \"1, NVIDIA GeForce RTX 3090, $U, 24576, 0\"\n"
+                   "echo \"2, NVIDIA GeForce RTX 3090, $U, 24576, 0\"\n")
     smi.chmod(0o755)
     env = dict(os.environ, PATH=f"{bindir}{os.pathsep}{os.environ['PATH']}")
     proc = subprocess.Popen([sys.executable, "-m", "unsloth_mcp", "--config", str(cfg)],
@@ -58,7 +83,7 @@ def server(tmp_path: Path):
             break
         except OSError:
             time.sleep(0.2)
-    yield f"http://127.0.0.1:{mport}/mcp", eport
+    yield f"http://127.0.0.1:{mport}/mcp", eport, used, mport
     proc.terminate()
     try:
         proc.wait(10)
@@ -73,7 +98,7 @@ async def call(session, name, **args):
 
 
 def test_full_flow(server):
-    url, eport = server
+    url, eport, *_ = server
 
     async def run():
         async with streamable_http_client(url) as (r, w, *_):
@@ -134,7 +159,7 @@ def test_full_flow(server):
 
 
 def test_failed_load_reports_logs(server):
-    url, _ = server
+    url, *_ = server
 
     async def run():
         async with streamable_http_client(url) as (r, w, *_):
@@ -152,7 +177,7 @@ def test_failed_load_reports_logs(server):
 
 
 def test_two_models_on_separate_gpus(server):
-    url, eport = server
+    url, eport, *_ = server
 
     async def run():
         async with streamable_http_client(url) as (r, w, *_):
@@ -191,3 +216,65 @@ def test_two_models_on_separate_gpus(server):
                 assert sorted(un["stopped"]) == ["main", "other"]
 
     anyio.run(run)
+
+
+def test_auto_preset_follows_free_memory(server):
+    url, _eport, used, _ = server
+
+    async def run():
+        async with streamable_http_client(url) as (r, w, *_):
+            async with ClientSession(r, w) as s:
+                await s.initialize()
+                p = await call(s, "list_presets")
+                assert p["auto_would_pick"] == "full"
+                assert p["memory"]["gpu_indices"] == [1, 2]  # the 4070 is not counted
+                used.write_text("5000")  # something else is using ~10GB of the 3090s
+                p = await call(s, "list_presets")
+                assert p["auto_would_pick"] == "lean"
+
+                ld = await call(s, "load_model", wait_seconds=20)
+                assert ld["preset"] == "lean" and "auto picked 'lean'" in ld["preset_reason"]
+                o = ld["status"]["load_options"]
+                assert o["context_length"] == 262144 and o["cache_type_k"] == "q4_0"
+                assert o["n_cpu_moe"] == 4 and "--n-cpu-moe" in ld["command"]
+
+                used.write_text("10")
+                ld = await call(s, "load_model", preset="full", context_length=400000,
+                                wait_seconds=20)
+                o = ld["status"]["load_options"]
+                assert ld["preset"] == "full" and o["context_length"] == 400000  # override wins
+                assert o["cache_type_k"] == "q8_0" and o["n_cpu_moe"] == 0
+
+                bad = await s.call_tool("load_model", {"preset": "nope", "wait_seconds": 0})
+                assert bad.is_error and "Unknown preset" in bad.content[0].text
+                await call(s, "unload_model")
+
+    anyio.run(run)
+
+
+def test_control_panel(server):
+    _url, _eport, _used, mport = server
+    base = f"http://127.0.0.1:{mport}"
+    page = httpx.get(base + "/")
+    assert page.status_code == 200 and "Unsloth control panel" in page.text
+    st = httpx.get(base + "/api/state").json()
+    assert st["presets"]["auto_would_pick"] == "full"
+    assert st["models"]["models"][0]["name"] == "Qwen4-35B-A3B-UD-Q8_K_XL"
+
+    evil = httpx.post(base + "/api/load", json={}, headers={"Origin": "https://evil.example"})
+    assert evil.status_code == 403
+    form = httpx.post(base + "/api/load", data={"instance": "x"})
+    assert form.status_code == 400
+    bad = httpx.post(base + "/api/load", json={"rm": "-rf"})
+    assert bad.status_code == 400 and "Unknown field" in bad.json()["error"]
+
+    r = httpx.post(base + "/api/load", json={"preset": "lean", "wait_seconds": 20},
+                   headers={"Origin": base})
+    assert r.status_code == 200, r.text
+    assert r.json()["status"]["state"] == "ready"
+    st = httpx.get(base + "/api/state").json()
+    assert st["connections"]["models"][0]["openai_base_url"].endswith("/v1")
+    logs = httpx.get(base + "/api/logs?instance=main").json()
+    assert any("fake engine args" in line for line in logs["lines"])
+    un = httpx.post(base + "/api/unload", json={}, headers={"Origin": base})
+    assert un.json()["stopped"] == ["main"]

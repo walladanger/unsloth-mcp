@@ -18,13 +18,41 @@ Unsloth's API has no endpoint to load or unload a model or change its context, s
 server **supervises the engine process**. It starts `unsloth run` with the flags you ask for,
 waits until the model answers, and stops the whole process tree to unload.
 
+## Where the settings live
+
+- **Control panel:** open `http://127.0.0.1:8765/` in a browser while `unsloth-mcp` is
+  running. It shows memory on each GPU and free RAM, which models are loaded, and which
+  preset fits right now. From there you can load a model (choosing the model, instance name,
+  GPUs, preset and an optional context length), unload it, see its logs, and copy the URLs
+  your apps need. It only answers on your own PC and refuses requests from other websites.
+- **`config.toml`** (`%USERPROFILE%\.unsloth-mcp\config.toml`): your defaults and the presets.
+  Edit it in a text editor and restart `unsloth-mcp`.
+- **MCP tools:** any connected app (Claude Code, Codex and so on) can do everything the
+  panel does. You can just ask, for example "load Qwen4 with the lean preset".
+
+## Presets: "full" and "lean"
+
+Loading picks a preset automatically (`preset = "auto"`). It measures free VRAM on the
+3090s and free system RAM at that moment, then uses the first preset that fits:
+
+| Preset | Context | KV cache | MoE experts in RAM | Picked when |
+|---|---|---|---|---|
+| full | 512K | q8_0 | none | at least 46 GB of VRAM and 24 GB of RAM are free |
+| lean | 256K | q4_0 | 4 layers | otherwise (fallback) |
+
+The thresholds are estimates. Tune them in `config.toml` after your first real loads. You can
+also add more presets; "auto" checks them in file order. You can force one with
+`load_model(preset="full")` or from the panel, and any setting passed explicitly, such as
+`context_length`, overrides the preset.
+
 ## Tools
 
 | Tool | What it does |
 |---|---|
 | `server_status` | Each loaded model: state (starting / ready / failed), settings, port, GPUs, load time; plus memory on every GPU |
+| `list_presets` | The presets, whether each fits in the memory free right now, and which one "auto" would pick |
 | `list_local_models` | GGUF files in your model folders (split files grouped, mmproj skipped) |
-| `load_model` | Load a model into a named instance (`main` by default) with context length, GPUs, KV cache type, MoE expert offload, MTP, engram offload, extra llama-server flags |
+| `load_model` | Load a model into a named instance (`main` by default) using a preset, with optional overrides: context length, GPUs, KV cache type, MoE expert offload, MTP, engram offload, extra llama-server flags |
 | `unload_model` | Stop one instance, or all of them, and free VRAM and RAM |
 | `chat` | Chat request to an instance, with Qwen thinking on or off |
 | `complete` | Raw text completion |
@@ -58,7 +86,8 @@ notepad $HOME\.unsloth-mcp\config.toml   # set model folders, model, port
 .venv\Scripts\unsloth-mcp
 ```
 
-The MCP endpoint is then `http://127.0.0.1:8765/mcp`. Keep this one process running. Every
+The MCP endpoint is then `http://127.0.0.1:8765/mcp`, and the control panel is at
+`http://127.0.0.1:8765/`. Keep this one process running. Every
 app connects to it, so they all share the one loaded model instead of each starting its own.
 Close Unsloth Studio's own server first, or give the two different ports.
 

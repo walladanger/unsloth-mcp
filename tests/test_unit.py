@@ -94,3 +94,29 @@ def test_resolve_gpus_by_name_excludes_4070():
 def test_build_env():
     env = build_env([1, 2])
     assert env["CUDA_VISIBLE_DEVICES"] == "1,2" and env["CUDA_DEVICE_ORDER"] == "PCI_BUS_ID"
+
+
+def test_presets_from_config_and_choice(tmp_path: Path):
+    from unsloth_mcp.presets import choose_preset
+
+    cfg = Config()
+    assert list(cfg.presets) == ["full", "lean"]  # built-in
+    assert choose_preset(cfg, 47.5, 40)[0].name == "full"
+    assert choose_preset(cfg, 40.0, 40)[0].name == "lean"
+    assert choose_preset(cfg, 47.5, 10)[0].name == "lean"  # not enough RAM for full
+    assert choose_preset(cfg, None, 40)[0].name == "lean"  # VRAM unknown
+
+    p = tmp_path / "c.toml"
+    p.write_text('[presets.big]\nmin_free_vram_gb = 40\ncontext_length = 1000\n'
+                 '[presets.small]\nmin_free_vram_gb = 30\ncontext_length = 500\n'
+                 '[defaults]\npreset = "small"\n')
+    cfg = load_config(p)
+    assert list(cfg.presets) == ["big", "small"]
+    pick, why = choose_preset(cfg, 10, 10)
+    assert pick.name == "small" and "no preset fits" in why
+    p.write_text('[presets.x]\ncontext = 5\n')
+    with pytest.raises(ValueError):
+        load_config(p)
+    p.write_text('[defaults]\npreset = "missing"\n')
+    with pytest.raises(ValueError):
+        load_config(p)

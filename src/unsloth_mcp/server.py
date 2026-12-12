@@ -1,4 +1,4 @@
-"""MCP server: tools that let other apps run and query local Unsloth engines."""
+"""MCP server (plus a browser control panel) to run and query local Unsloth engines."""
 
 from __future__ import annotations
 
@@ -15,15 +15,17 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from .config import Config
 from .models import resolve_model, scan_model_dirs
+from .presets import choose_preset, fits, free_memory
 from .supervisor import EngineSupervisor, LoadOptions, list_gpus
 
 INSTRUCTIONS = """\
 Controls local Unsloth (llama.cpp) inference engines. Up to a configured number of models
 can be loaded at once; each is a named "instance" (default "main") with its own API port.
-Call server_status first. load_model (re)starts an instance with a model and context size;
-loading a large model can take minutes, so poll server_status until its state is "ready".
-chat and complete send a request to an instance. Apps that need a normal OpenAI- or
-Anthropic-style endpoint should use connection_info instead of chat.
+Call server_status first. load_model (re)starts an instance with a model and a preset
+("auto" picks "full" or "lean" from free VRAM/RAM). Loading a large model can take minutes,
+so poll server_status until its state is "ready". chat and complete send a request to an
+instance. Apps that need a normal OpenAI- or Anthropic-style endpoint should use
+connection_info instead of chat.
 """
 
 
@@ -55,10 +57,13 @@ class EngineManager:
             raise ValueError(f"No model is loaded as '{name}'. Loaded: {loaded or 'none'}.")
         return sup
 
+    def find(self, name: str) -> EngineSupervisor | None:
+        return self._instances.get(name)
+
     def all(self) -> list[EngineSupervisor]:
         return list(self._instances.values())
 
-    def acquire(self, name: str, gpu_indices_hint: list[str]) -> EngineSupervisor:
+    def acquire(self, name: str) -> EngineSupervisor:
         """Return the supervisor for `name`, creating it on a free port if needed."""
         with self._lock:
             sup = self._instances.get(name)
@@ -71,9 +76,8 @@ class EngineManager:
                     f"{len(active)} models are already loaded ({names}); the limit is "
                     f"{self.cfg.mcp.max_models}. Unload one first, or reuse its instance name."
                 )
-            # drop idle supervisors so their ports can be reused
             for n in [n for n, s in self._instances.items() if not s.active]:
-                del self._instances[n]
+                del self._instances[n]  # free idle names so their ports can be reused
             used = {s.port for s in self._instances.values()}
             port = next(p for p in range(self.cfg.engine.port, self.cfg.engine.port + 100)
                         if p not in used)
@@ -95,11 +99,15 @@ class EngineManager:
             s.stop()
 
 
-def build_server(cfg: Config) -> tuple[MCPServer, EngineManager]:
-    mgr = EngineManager(cfg)
-    d = cfg.defaults
+class Controller:
+    """The operations shared by the MCP tools and the control panel."""
 
-    def default_opts(model: str) -> LoadOptions:
+    def __init__(self, cfg: Config):
+        self.cfg = cfg
+        self.mgr = EngineManager(cfg)
+
+    def default_opts(self, model: str) -> LoadOptions:
+        d = self.cfg.defaults
         return LoadOptions(
             model=model, context_length=d.context_length, cache_type_k=d.cache_type_k,
             cache_type_v=d.cache_type_v, parallel=d.parallel, mtp=d.mtp,
@@ -107,43 +115,181 @@ def build_server(cfg: Config) -> tuple[MCPServer, EngineManager]:
             n_cpu_moe=d.n_cpu_moe, tensor_split=d.tensor_split,
         )
 
+    # ---- read ----------------------------------------------------------------------
+    async def status(self) -> dict[str, Any]:
+        instances = [await anyio.to_thread.run_sync(s.status) for s in self.mgr.all()]
+        mem = await anyio.to_thread.run_sync(free_memory, list(self.cfg.defaults.gpus))
+        return {
+            "max_models": self.cfg.mcp.max_models,
+            "instances": instances,
+            "gpus": await anyio.to_thread.run_sync(list_gpus),
+            "free_vram_gb": mem["free_vram_gb"],
+            "free_ram_gb": mem["free_ram_gb"],
+        }
+
+    async def presets(self, gpus: list[str] | None = None) -> dict[str, Any]:
+        wanted = list(self.cfg.defaults.gpus) if gpus is None else gpus
+        mem = await anyio.to_thread.run_sync(free_memory, wanted)
+        picked, reason = choose_preset(self.cfg, mem["free_vram_gb"], mem["free_ram_gb"])
+        out = []
+        for p in self.cfg.presets.values():
+            ok, why = fits(p, mem["free_vram_gb"], mem["free_ram_gb"])
+            out.append({"name": p.name, "description": p.description,
+                        "min_free_vram_gb": p.min_free_vram_gb,
+                        "min_free_ram_gb": p.min_free_ram_gb,
+                        "settings": p.settings, "fits_now": ok, "why": why})
+        return {"default": self.cfg.defaults.preset, "auto_would_pick": picked.name if picked else None,
+                "auto_reason": reason, "memory": mem, "presets": out,
+                "note": "Free memory counts the chosen GPUs only. A model that is already "
+                        "loaded in the same instance is unloaded before 'auto' measures."}
+
+    async def models(self) -> dict[str, Any]:
+        models = await anyio.to_thread.run_sync(scan_model_dirs, self.cfg.model_dirs)
+        return {"folders": self.cfg.model_dirs, "default_model": self.cfg.defaults.model,
+                "models": [m.as_dict() for m in models]}
+
+    async def connection_info(self) -> dict[str, Any]:
+        out = []
+        for s in self.mgr.all():
+            if not s.active:
+                continue
+            st = await anyio.to_thread.run_sync(s.status)
+            out.append({
+                "instance": s.name,
+                "state": st["state"],
+                "openai_base_url": f"{s.base_url}/v1",
+                "anthropic_base_url": s.base_url,
+                "model_id": (st["served_models"] or [None])[0],
+                "api_key_known": bool(s.api_key),
+            })
+        return {"models": out,
+                "note": "Use the engine's API key (sk-unsloth-...) as the Bearer token / API key."}
+
+    def logs(self, instance: str, lines: int) -> dict[str, Any]:
+        sup = self.mgr.find(instance)
+        if sup is None:
+            return {"instance": instance, "lines": [], "note": "No such instance."}
+        return {"instance": instance, "log_file": sup.log_path,
+                "lines": sup.logs(max(1, min(lines, 2000)))}
+
+    # ---- change --------------------------------------------------------------------
+    async def load(self, *, model: str | None = None, instance: str = "main",
+                   preset: str | None = None, wait_seconds: int = 60,
+                   **overrides: Any) -> dict[str, Any]:
+        cfg = self.cfg
+        spec = await anyio.to_thread.run_sync(resolve_model, model or cfg.defaults.model,
+                                              cfg.model_dirs)
+        opts = self.default_opts(spec)
+        if overrides.get("gpus") is not None:
+            opts.gpus = list(overrides["gpus"])
+
+        sup = self.mgr.acquire(instance)
+        # Unload first, so its memory counts as free when choosing a preset.
+        if sup.active:
+            await anyio.to_thread.run_sync(sup.stop)
+            await anyio.sleep(2)  # give the driver a moment to release VRAM
+
+        preset_name = cfg.defaults.preset if preset is None else preset
+        result: dict[str, Any] = {"instance": instance}
+        if preset_name == "auto":
+            mem = await anyio.to_thread.run_sync(free_memory, opts.gpus)
+            chosen, reason = choose_preset(cfg, mem["free_vram_gb"], mem["free_ram_gb"])
+            result["preset_reason"] = reason
+        elif preset_name:
+            chosen = cfg.presets.get(preset_name)
+            if chosen is None:
+                raise ValueError(f"Unknown preset '{preset_name}'. "
+                                 f"Presets: {', '.join(cfg.presets)}, or 'auto'.")
+        else:
+            chosen = None
+        if chosen is not None:
+            for k, v in chosen.settings.items():
+                setattr(opts, k, list(v) if isinstance(v, list) else v)
+            result["preset"] = chosen.name
+
+        for key, val in overrides.items():  # explicit arguments win over the preset
+            if val is not None and key != "gpus":
+                setattr(opts, key, val)
+
+        cmd = await anyio.to_thread.run_sync(sup.start, opts)
+        result["command"] = cmd
+        if shared := self.mgr.gpu_conflicts(instance, sup.gpu_indices):
+            result["warning"] = (f"This model shares GPUs with {shared}. Both may not fit; "
+                                 "give each model its own GPU with the gpus option.")
+        if wait_seconds > 0:
+            try:
+                await anyio.to_thread.run_sync(sup.wait_ready, float(wait_seconds))
+            except TimeoutError:
+                pass  # still loading; reported below
+            except RuntimeError as exc:
+                result["error"] = str(exc)
+        result["status"] = await anyio.to_thread.run_sync(sup.status)
+        return result
+
+    async def unload(self, instance: str | None = None) -> dict[str, Any]:
+        targets = [self.mgr.get(instance)] if instance else [s for s in self.mgr.all() if s.active]
+        stopped = []
+        for s in targets:
+            if await anyio.to_thread.run_sync(s.stop):
+                stopped.append(s.name)
+        return {"stopped": stopped}
+
+    async def post(self, instance: str, path: str, body: dict[str, Any]) -> dict[str, Any]:
+        sup = self.mgr.get(instance)
+        async with httpx.AsyncClient(timeout=httpx.Timeout(3600.0, connect=10.0)) as client:
+            r = await client.post(f"{sup.base_url}{path}", json=body, headers=sup.headers())
+        if r.status_code >= 400:
+            raise RuntimeError(f"Engine returned {r.status_code}: {r.text[:2000]}")
+        return r.json()
+
+
+def _sampling(body: dict[str, Any], **kw: Any) -> dict[str, Any]:
+    for k, v in kw.items():
+        if v is not None:
+            body[k] = v
+    return body
+
+
+def build_server(cfg: Config) -> tuple[MCPServer, Controller]:
+    ctl = Controller(cfg)
+
     @asynccontextmanager
     async def lifespan(_server: MCPServer):
         if cfg.mcp.autoload_on_start:
-            spec = resolve_model(d.model, cfg.model_dirs)
-            sup = mgr.acquire("main", d.gpus)
-            await anyio.to_thread.run_sync(sup.start, default_opts(spec))
+            await ctl.load(wait_seconds=0)
         try:
             yield {}
         finally:
-            await anyio.to_thread.run_sync(mgr.stop_all)
+            await anyio.to_thread.run_sync(ctl.mgr.stop_all)
 
     mcp = MCPServer(name="unsloth", instructions=INSTRUCTIONS, lifespan=lifespan)
 
     @mcp.tool()
     @user_errors
     async def server_status() -> dict[str, Any]:
-        """Report each loaded model (instance): state, model, settings, port, and GPU memory."""
-        instances = [await anyio.to_thread.run_sync(s.status) for s in mgr.all()]
-        return {
-            "max_models": cfg.mcp.max_models,
-            "instances": instances,
-            "gpus": await anyio.to_thread.run_sync(list_gpus),
-        }
+        """Each loaded model (instance): state, settings, port, GPUs, load time; plus GPU
+        memory and free VRAM/RAM."""
+        return await ctl.status()
+
+    @mcp.tool()
+    @user_errors
+    async def list_presets(gpus: list[str] | None = None) -> dict[str, Any]:
+        """Show the load presets (e.g. "full" and "lean"), whether each fits in the memory
+        that is free right now, and which one "auto" would pick."""
+        return await ctl.presets(gpus)
 
     @mcp.tool()
     @user_errors
     async def list_local_models() -> dict[str, Any]:
         """List GGUF model files found in the configured model folders."""
-        models = await anyio.to_thread.run_sync(scan_model_dirs, cfg.model_dirs)
-        return {"folders": cfg.model_dirs, "default_model": d.model,
-                "models": [m.as_dict() for m in models]}
+        return await ctl.models()
 
     @mcp.tool()
     @user_errors
     async def load_model(
         model: str | None = None,
         instance: str = "main",
+        preset: str | None = None,
         context_length: int | None = None,
         gpus: list[str] | None = None,
         cache_type_k: str | None = None,
@@ -162,12 +308,13 @@ def build_server(cfg: Config) -> tuple[MCPServer, EngineManager]:
           spec such as "unsloth/Qwen4-35B-A3B-GGUF:UD-Q8_K_XL". Omit for the configured default.
         instance: a name for this loaded model ("main" by default). Use a second name,
           e.g. "small", to load another model alongside it; each gets its own API port.
+        preset: "auto" (pick from free VRAM/RAM), a preset name such as "full" or "lean"
+          (see list_presets), or "" for none. Omit for the configured default.
+        The remaining settings override the preset when given:
         context_length: total context in tokens, e.g. 524288 for 512K.
         gpus: GPUs to use, by name fragment or nvidia-smi number, e.g. ["3090"] or ["1"].
-          Two models at once should each get their own GPU.
-        cache_type_k / cache_type_v: KV cache type f16, q8_0 or q4_0 ("" for f16).
-        n_cpu_moe: number of MoE layers whose experts stay in system RAM. Raise it if the
-          model does not fit in VRAM; lower it for speed.
+        cache_type_k / cache_type_v: KV cache type f16, q8_0 or q4_0.
+        n_cpu_moe: number of MoE layers whose experts stay in system RAM.
         tensor_split: how to split layers across the chosen GPUs, e.g. "1,1".
         parallel: requests served at once; each gets context_length / parallel.
         mtp: multi-token-prediction draft decoding (faster on Qwen4).
@@ -176,57 +323,18 @@ def build_server(cfg: Config) -> tuple[MCPServer, EngineManager]:
         wait_seconds: how long to wait for the model to be ready before returning.
           The load continues in the background after that; poll server_status.
         """
-        spec = await anyio.to_thread.run_sync(resolve_model, model or d.model, cfg.model_dirs)
-        opts = default_opts(spec)
-        for key, val in dict(
+        return await ctl.load(
+            model=model, instance=instance, preset=preset, wait_seconds=wait_seconds,
             context_length=context_length, gpus=gpus, cache_type_k=cache_type_k,
             cache_type_v=cache_type_v, n_cpu_moe=n_cpu_moe, tensor_split=tensor_split,
-            parallel=parallel, mtp=mtp, offload_engram=offload_engram,
-        ).items():
-            if val is not None:
-                setattr(opts, key, val)
-        opts.extra_args = extra_args or []
-
-        sup = mgr.acquire(instance, opts.gpus)
-        cmd = await anyio.to_thread.run_sync(sup.start, opts)
-        result: dict[str, Any] = {"instance": instance, "command": cmd}
-        if shared := mgr.gpu_conflicts(instance, sup.gpu_indices):
-            result["warning"] = (f"This model shares GPUs with {shared}. Both may not fit; "
-                                 "give each model its own GPU with the gpus option.")
-        if wait_seconds > 0:
-            try:
-                await anyio.to_thread.run_sync(sup.wait_ready, float(wait_seconds))
-            except TimeoutError:
-                pass  # still loading; reported below
-            except RuntimeError as exc:
-                result["error"] = str(exc)
-        result["status"] = await anyio.to_thread.run_sync(sup.status)
-        return result
+            parallel=parallel, mtp=mtp, offload_engram=offload_engram, extra_args=extra_args,
+        )
 
     @mcp.tool()
     @user_errors
     async def unload_model(instance: str | None = None) -> dict[str, Any]:
         """Stop one instance (by name), or every loaded model if no name is given."""
-        targets = [mgr.get(instance)] if instance else [s for s in mgr.all() if s.active]
-        stopped = []
-        for s in targets:
-            if await anyio.to_thread.run_sync(s.stop):
-                stopped.append(s.name)
-        return {"stopped": stopped}
-
-    async def _post(instance: str, path: str, body: dict[str, Any]) -> dict[str, Any]:
-        sup = mgr.get(instance)
-        async with httpx.AsyncClient(timeout=httpx.Timeout(3600.0, connect=10.0)) as client:
-            r = await client.post(f"{sup.base_url}{path}", json=body, headers=sup.headers())
-        if r.status_code >= 400:
-            raise RuntimeError(f"Engine returned {r.status_code}: {r.text[:2000]}")
-        return r.json()
-
-    def _sampling(body: dict[str, Any], **kw: Any) -> dict[str, Any]:
-        for k, v in kw.items():
-            if v is not None:
-                body[k] = v
-        return body
+        return await ctl.unload(instance)
 
     @mcp.tool()
     @user_errors
@@ -260,7 +368,7 @@ def build_server(cfg: Config) -> tuple[MCPServer, EngineManager]:
         if enable_thinking is not None:
             body["chat_template_kwargs"] = {"enable_thinking": enable_thinking}
         t0 = time.time()
-        data = await _post(instance, "/v1/chat/completions", body)
+        data = await ctl.post(instance, "/v1/chat/completions", body)
         choice = (data.get("choices") or [{}])[0]
         msg = choice.get("message", {})
         return {
@@ -286,7 +394,7 @@ def build_server(cfg: Config) -> tuple[MCPServer, EngineManager]:
         """Raw text completion (no chat template) from a loaded model."""
         body = _sampling({"prompt": prompt, "max_tokens": max_tokens, "stream": False},
                          temperature=temperature, top_p=top_p, top_k=top_k, stop=stop)
-        data = await _post(instance, "/v1/completions", body)
+        data = await ctl.post(instance, "/v1/completions", body)
         choice = (data.get("choices") or [{}])[0]
         return {"text": choice.get("text"), "finish_reason": choice.get("finish_reason"),
                 "usage": data.get("usage")}
@@ -295,30 +403,18 @@ def build_server(cfg: Config) -> tuple[MCPServer, EngineManager]:
     @user_errors
     async def get_logs(instance: str = "main", lines: int = 100) -> dict[str, Any]:
         """Return an instance's most recent engine output (useful when a load fails)."""
-        sup = next((s for s in mgr.all() if s.name == instance), None)
-        if sup is None:
-            return {"instance": instance, "lines": [], "note": "No such instance."}
-        return {"instance": instance, "log_file": sup.log_path,
-                "lines": sup.logs(max(1, min(lines, 2000)))}
+        return ctl.logs(instance, lines)
 
     @mcp.tool()
     @user_errors
     async def connection_info() -> dict[str, Any]:
         """How other apps reach each loaded model directly over the OpenAI or Anthropic API."""
-        out = []
-        for s in mgr.all():
-            if not s.active:
-                continue
-            st = await anyio.to_thread.run_sync(s.status)
-            out.append({
-                "instance": s.name,
-                "state": st["state"],
-                "openai_base_url": f"{s.base_url}/v1",
-                "anthropic_base_url": s.base_url,
-                "model_id": (st["served_models"] or [None])[0],
-                "api_key_known": bool(s.api_key),
-            })
-        return {"models": out,
-                "note": "Use the engine's API key (sk-unsloth-...) as the Bearer token / API key."}
+        return await ctl.connection_info()
 
-    return mcp, mgr
+    from .panel import add_panel_routes  # noqa: E402  (avoids an import cycle)
+
+    add_panel_routes(mcp, ctl)
+    return mcp, ctl
+
+
+__all__ = ["build_server", "Controller", "EngineManager"]

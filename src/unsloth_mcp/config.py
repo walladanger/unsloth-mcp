@@ -38,6 +38,42 @@ class LoadDefaults:
     gpus: list[str] = field(default_factory=list)  # e.g. ["3090"]; empty = every GPU
     n_cpu_moe: int = 0  # MoE layers whose experts stay in system RAM (0 = none)
     tensor_split: str = ""
+    preset: str = "auto"  # "auto", a preset name, or "" for none
+
+
+# Settings a preset may override, besides its memory requirements.
+PRESET_KEYS = {"context_length", "cache_type_k", "cache_type_v", "n_cpu_moe", "parallel",
+               "mtp", "offload_engram", "tensor_split", "extra_args"}
+
+
+@dataclass
+class Preset:
+    name: str
+    description: str = ""
+    min_free_vram_gb: float = 0.0  # free VRAM needed on the chosen GPUs, in total
+    min_free_ram_gb: float = 0.0
+    settings: dict[str, Any] = field(default_factory=dict)
+
+
+def default_presets() -> dict[str, Preset]:
+    # Starting points for 2x RTX 3090 + 64GB RAM with Qwen4-35B-A3B UD-Q8_K_XL.
+    # The thresholds are estimates; tune them in config.toml after a real run.
+    return {
+        "full": Preset(
+            name="full",
+            description="512K context, q8 KV cache, everything else on the GPUs (fastest).",
+            min_free_vram_gb=46.0, min_free_ram_gb=24.0,
+            settings={"context_length": 524288, "cache_type_k": "q8_0", "cache_type_v": "q8_0",
+                      "n_cpu_moe": 0},
+        ),
+        "lean": Preset(
+            name="lean",
+            description="256K context, q4 KV cache, 4 MoE layers' experts in RAM "
+                        "(for when the GPUs or RAM are partly in use).",
+            settings={"context_length": 262144, "cache_type_k": "q4_0", "cache_type_v": "q4_0",
+                      "n_cpu_moe": 4},
+        ),
+    }
 
 
 @dataclass
@@ -55,6 +91,7 @@ class Config:
     defaults: LoadDefaults = field(default_factory=LoadDefaults)
     model_dirs: list[str] = field(default_factory=list)
     mcp: McpConfig = field(default_factory=McpConfig)
+    presets: dict[str, Preset] = field(default_factory=default_presets)
 
 
 def _apply(obj: Any, data: dict[str, Any], section: str) -> None:
@@ -81,11 +118,25 @@ def load_config(path: str | Path | None = None) -> Config:
         _apply(cfg.defaults, data.get("defaults", {}), "defaults")
         _apply(cfg.mcp, data.get("mcp", {}), "mcp")
         cfg.model_dirs = list(data.get("models", {}).get("dirs", cfg.model_dirs))
+        if "presets" in data:
+            cfg.presets = {}  # presets in the file replace the built-in ones, in file order
+            for name, raw in data["presets"].items():
+                raw = dict(raw)
+                pr = Preset(name=name, description=str(raw.pop("description", "")),
+                            min_free_vram_gb=float(raw.pop("min_free_vram_gb", 0)),
+                            min_free_ram_gb=float(raw.pop("min_free_ram_gb", 0)))
+                unknown = set(raw) - PRESET_KEYS
+                if unknown:
+                    raise ValueError(f"Unknown setting(s) in [presets.{name}]: {sorted(unknown)}")
+                pr.settings = raw
+                cfg.presets[name] = pr
     elif path:
         raise FileNotFoundError(f"Config file not found: {p}")
 
     if key := os.environ.get("UNSLOTH_API_KEY"):
         cfg.engine.api_key = key
+    if cfg.defaults.preset not in ("", "auto") and cfg.defaults.preset not in cfg.presets:
+        raise ValueError(f"[defaults] preset '{cfg.defaults.preset}' is not defined")
     if cfg.engine.backend not in ("unsloth", "llama-server"):
         raise ValueError("[engine] backend must be 'unsloth' or 'llama-server'")
     return cfg
