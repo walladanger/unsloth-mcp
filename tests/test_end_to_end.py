@@ -1,11 +1,11 @@
 """Run the real MCP server over HTTP against the fake engine, using the MCP client."""
 
 import json
-import os
 import socket
 import subprocess
 import sys
 import time
+from contextlib import ExitStack
 from pathlib import Path
 
 import anyio
@@ -16,14 +16,27 @@ from mcp.client.session import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
 FAKE = Path(__file__).with_name("fake_engine.py")
+FAKE_MCP = Path(__file__).with_name("fake_mcp_launcher.py")
 
 
-def free_port() -> int:
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
+def reserve_test_ports() -> tuple[int, int]:
+    """Find a free engine pair and a distinct MCP port on the same interface."""
+    for _ in range(100):
+        with ExitStack() as stack:
+            engine, second, mcp = [
+                stack.enter_context(socket.socket()) for _ in range(3)
+            ]
+            engine.bind(("127.0.0.1", 0))
+            eport = engine.getsockname()[1]
+            if eport == 65535:
+                continue
+            try:
+                second.bind(("127.0.0.1", eport + 1))
+            except OSError:
+                continue
+            mcp.bind(("127.0.0.1", 0))
+            return eport, mcp.getsockname()[1]
+    raise RuntimeError("Could not find a free pair of consecutive engine ports")
 
 
 @pytest.fixture
@@ -31,7 +44,7 @@ def server(tmp_path: Path):
     models = tmp_path / "Models"
     models.mkdir()
     (models / "Qwen4-35B-A3B-UD-Q8_K_XL.gguf").write_bytes(b"x" * 100)
-    eport, mport = free_port(), free_port()
+    eport, mport = reserve_test_ports()
     cfg = tmp_path / "config.toml"
     q = json.dumps  # a JSON string is a valid TOML basic string
     cmd = "[" + ", ".join(q(x) for x in [sys.executable, str(FAKE)]) + "]"
@@ -63,33 +76,41 @@ cache_type_k = "q4_0"
 cache_type_v = "q4_0"
 n_cpu_moe = 4
 """)
-    bindir = tmp_path / "bin"
-    bindir.mkdir()
     used = tmp_path / "gpu_used_mib"
     used.write_text("10")
-    smi = bindir / "nvidia-smi"
-    smi.write_text("#!/bin/sh\n"
-                   f"U=$(cat {used})\n"
-                   "echo \"0, NVIDIA GeForce RTX 4070, 900, 12282, 3\"\n"
-                   "echo \"1, NVIDIA GeForce RTX 3090, $U, 24576, 0\"\n"
-                   "echo \"2, NVIDIA GeForce RTX 3090, $U, 24576, 0\"\n")
-    smi.chmod(0o755)
-    env = dict(os.environ, PATH=f"{bindir}{os.pathsep}{os.environ['PATH']}")
-    proc = subprocess.Popen([sys.executable, "-m", "unsloth_mcp", "--config", str(cfg)],
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
-    deadline = time.time() + 20
-    while time.time() < deadline:
+    server_log = tmp_path / "server.log"
+    with server_log.open("wb") as log:
+        proc = subprocess.Popen([sys.executable, str(FAKE_MCP), str(used),
+                                 "--config", str(cfg)],
+                                stdout=log, stderr=subprocess.STDOUT)
         try:
-            socket.create_connection(("127.0.0.1", mport), timeout=0.5).close()
-            break
-        except OSError:
-            time.sleep(0.2)
-    yield f"http://127.0.0.1:{mport}/mcp", eport, used, mport
-    proc.terminate()
-    try:
-        proc.wait(10)
-    except subprocess.TimeoutExpired:
-        proc.kill()
+            deadline = time.monotonic() + 20
+            while proc.poll() is None and time.monotonic() < deadline:
+                try:
+                    socket.create_connection(("127.0.0.1", mport), timeout=0.5).close()
+                    break
+                except OSError:
+                    time.sleep(0.2)
+            else:
+                pytest.fail(f"MCP server failed to start:\n{server_log.read_text(errors='replace')}")
+            yield f"http://127.0.0.1:{mport}/mcp", eport, used, mport
+        finally:
+            try:
+                children = psutil.Process(proc.pid).children(recursive=True)
+            except psutil.NoSuchProcess:
+                children = []
+            proc.terminate()
+            try:
+                proc.wait(5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(5)
+            for child in reversed(children):
+                try:
+                    child.kill()
+                except psutil.NoSuchProcess:
+                    pass
+            psutil.wait_procs(children, timeout=5)
 
 
 async def call(session, name, **args):
