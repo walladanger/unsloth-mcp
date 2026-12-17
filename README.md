@@ -184,3 +184,5 @@ pytest
 
 The tests run the real MCP server over HTTP against `tests/fake_engine.py`, a stand-in for
 `unsloth run`.
+
+See [shared Codex and OpenCode client setup](examples/clients/README.md) for copyable configs and the private Android connection pattern.
