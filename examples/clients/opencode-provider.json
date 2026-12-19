@@ -1,0 +1,17 @@
+{
+  "providers": {
+    "unsloth": {
+      "name": "Unsloth (local)",
+      "env": ["UNSLOTH_API_KEY"],
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        "baseURL": "http://127.0.0.1:8888/v1"
+      },
+      "models": {
+        "Qwen4-35B-A3B-UD-Q8_K_XL.gguf": {
+          "name": "Qwen4 35B A3B (local, Unsloth)"
+        }
+      }
+    }
+  }
+}

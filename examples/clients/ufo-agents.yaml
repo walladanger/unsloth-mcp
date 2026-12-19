@@ -1,0 +1,16 @@
+# Merge into UFO's config/ufo/agents.yaml to run UFO's agents on the local model.
+# API_KEY is the engine's sk-unsloth-... key. API_MODEL is the id connection_info shows.
+# UFO normally sends screenshots: keep VISUAL_MODE false unless the loaded model takes images.
+HOST_AGENT:
+  VISUAL_MODE: false
+  API_TYPE: "openai"
+  API_BASE: "http://127.0.0.1:8888/v1/chat/completions"
+  API_KEY: "sk-unsloth-REPLACE_ME"
+  API_MODEL: "Qwen4-35B-A3B-UD-Q8_K_XL.gguf"
+
+APP_AGENT:
+  VISUAL_MODE: false
+  API_TYPE: "openai"
+  API_BASE: "http://127.0.0.1:8888/v1/chat/completions"
+  API_KEY: "sk-unsloth-REPLACE_ME"
+  API_MODEL: "Qwen4-35B-A3B-UD-Q8_K_XL.gguf"
