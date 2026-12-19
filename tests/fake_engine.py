@@ -32,6 +32,14 @@ if args.crash:
     print("error: failed to load model", flush=True)
     sys.exit(3)
 
+# Pretend to use VRAM in proportion to context, for `unsloth-mcp measure` tests. The fake
+# nvidia-smi in fake_mcp_launcher.py counts this file while this process is alive.
+alloc_dir = os.environ.get("FAKE_GPU_ALLOC_DIR")
+if alloc_dir:
+    os.makedirs(alloc_dir, exist_ok=True)
+    with open(os.path.join(alloc_dir, str(os.getpid())), "w") as f:
+        f.write(str((args.c or 0) // 64))  # 512K ctx -> 8192 MiB per GPU
+
 child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
 print(f"child pid {child.pid}", flush=True)
 print(f"API key: {KEY}", flush=True)

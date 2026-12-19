@@ -1,5 +1,6 @@
 """Launch the real MCP server with a platform-independent fake nvidia-smi."""
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -9,8 +10,27 @@ from unsloth_mcp.__main__ import main
 from unsloth_mcp import supervisor
 
 
+def fake_engine_alloc_mib() -> int:
+    """VRAM per GPU claimed by fake engines that are still running (see fake_engine.py)."""
+    alloc_dir = os.environ.get("FAKE_GPU_ALLOC_DIR")
+    if not alloc_dir or not os.path.isdir(alloc_dir):
+        return 0
+    import psutil
+
+    total = 0
+    for name in os.listdir(alloc_dir):
+        if name.isdigit() and psutil.pid_exists(int(name)):
+            try:
+                if psutil.Process(int(name)).status() == psutil.STATUS_ZOMBIE:
+                    continue
+                total += int(Path(alloc_dir, name).read_text() or 0)
+            except (OSError, ValueError, psutil.Error):
+                pass
+    return total
+
+
 def run_fake_smi(used_file: Path, args, **kwargs):
-    used = int(used_file.read_text())
+    used = int(used_file.read_text()) + fake_engine_alloc_mib()
     output = (
         "0, NVIDIA GeForce RTX 4070, 900, 12282, 3\n"
         f"1, NVIDIA GeForce RTX 3090, {used}, 24576, 0\n"
