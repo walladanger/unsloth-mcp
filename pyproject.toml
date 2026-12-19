@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "unsloth-mcp"
-version = "0.4.0"
+version = "0.5.0"
 description = "MCP server to load, unload and query a local Unsloth / llama.cpp model"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -16,9 +16,13 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest>=8"]
+tray = ["pystray>=0.19", "Pillow>=10"]
 
 [project.scripts]
 unsloth-mcp = "unsloth_mcp.__main__:main"
+
+[project.gui-scripts]
+unsloth-mcp-tray = "unsloth_mcp.tray:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/unsloth_mcp"]
