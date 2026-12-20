@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -84,6 +85,9 @@ class McpConfig:
     autoload_on_start: bool = False
     panel_style: str = "smolagent"  # control panel default; each browser can pick its own
     max_models: int = 2  # models loaded at once; each gets its own port from [engine] port up
+    # status-light colour per GPU (nvidia-smi index): dim while a model loads there, lit when ready
+    notifications: bool = True  # tray toasts when a model loads, is ready, fails or unloads
+    gpu_colors: dict = field(default_factory=lambda: {"1": "#22D3EE", "2": "#A78BFA"})
 
 
 @dataclass
@@ -102,6 +106,26 @@ def _apply(obj: Any, data: dict[str, Any], section: str) -> None:
         setattr(obj, key, value)
 
 
+_HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def _gpu_colors(raw: Any) -> dict[str, str]:
+    if not isinstance(raw, dict):
+        raise ValueError(  # noqa: TRY004  reported as a config error
+            "[mcp] gpu_colors must be a table, e.g. { \"1\" = \"#22D3EE\" }")
+    out = {}
+    for k, v in raw.items():
+        if not str(k).isdigit() or not isinstance(v, str) or not _HEX.match(v):
+            raise ValueError(f"[mcp] gpu_colors: use a GPU index and a #RRGGBB colour, got {k} = {v!r}")
+        out[str(int(k))] = v.upper()
+    return out
+
+
+def gpu_color(cfg: Config, index: int | str) -> str | None:
+    """The configured status colour for a GPU index, or None."""
+    return cfg.mcp.gpu_colors.get(str(index))
+
+
 def default_config_path() -> Path:
     env = os.environ.get("UNSLOTH_MCP_CONFIG")
     if env:
@@ -118,6 +142,7 @@ def load_config(path: str | Path | None = None) -> Config:
         _apply(cfg.engine, data.get("engine", {}), "engine")
         _apply(cfg.defaults, data.get("defaults", {}), "defaults")
         _apply(cfg.mcp, data.get("mcp", {}), "mcp")
+        cfg.mcp.gpu_colors = _gpu_colors(cfg.mcp.gpu_colors)
         cfg.model_dirs = list(data.get("models", {}).get("dirs", cfg.model_dirs))
         if "presets" in data:
             cfg.presets = {}  # presets in the file replace the built-in ones, in file order

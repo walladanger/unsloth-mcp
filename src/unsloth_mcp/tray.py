@@ -27,6 +27,9 @@ import psutil
 from .brand import brand_file
 from .config import Config, load_config
 
+FALLBACK_LIT = "#22C55E"  # green, for a GPU with no colour in [mcp] gpu_colors
+DIM = 0.5  # a loading GPU's colour at half brightness: dull but still visible
+
 COLOURS = {  # icon colour per overall state
     "ready": (34, 197, 94),       # a model is loaded and answering
     "starting": (245, 158, 11),   # a model is loading
@@ -49,6 +52,43 @@ def overall_state(state: dict[str, Any] | None) -> str:
     return "idle"
 
 
+def _hex(c: str) -> tuple[int, int, int]:
+    return int(c[1:3], 16), int(c[3:5], 16), int(c[5:7], 16)
+
+
+def dim(rgb: tuple[int, int, int], factor: float = DIM) -> tuple[int, int, int]:
+    return tuple(round(v * factor) for v in rgb)  # type: ignore[return-value]
+
+
+def light_segments(state: dict[str, Any] | None,
+                   gpu_colors: dict[str, str]) -> tuple[str, list[tuple[tuple[int, int, int], bool]]]:
+    """The status light: the overall state, and one (colour, lit) segment per GPU in use.
+
+    A GPU whose model is loading shows its colour dimmed (lit=False); once the model
+    answers, the colour is full and lit=True (drawn with a soft glow). Failed and idle
+    keep their red and grey. A model on both GPUs gives two segments, drawn as halves.
+    """
+    key = overall_state(state)
+    if key in ("failed", "idle"):
+        return key, [(COLOURS[key], False)]
+    per_gpu: dict[str, bool] = {}  # GPU index -> lit; a GPU still loading anything stays dim
+    for inst in (state or {}).get("status", {}).get("instances", []):
+        st = inst.get("state")
+        if st not in ("starting", "ready", "external"):
+            continue
+        lit = st != "starting"
+        idx = [str(i) for i in (inst.get("gpu_indices") or [])] or sorted(gpu_colors, key=int)
+        for i in idx or ["?"]:
+            per_gpu[i] = per_gpu.get(i, True) and lit
+    segs = []
+    for i in sorted(per_gpu, key=lambda x: (not x.isdigit(), int(x) if x.isdigit() else 0)):
+        if i not in gpu_colors and any(g in gpu_colors for g in per_gpu):
+            continue  # an unconfigured GPU (e.g. the display card) beside configured ones
+        rgb = _hex(gpu_colors.get(i, FALLBACK_LIT))
+        segs.append((rgb if per_gpu[i] else dim(rgb), per_gpu[i]))
+    return key, segs or [(COLOURS[key], key == "ready")]
+
+
 def summary(state: dict[str, Any] | None) -> str:
     """Tooltip text: one line per loaded model."""
     if state is None:
@@ -60,6 +100,53 @@ def summary(state: dict[str, Any] | None) -> str:
         model = (i.get("served_models") or [None])[0] or "loading"
         lines.append(f"{i['instance']}: {i['state']} ({model})")
     return "unsloth-mcp\n" + ("\n".join(lines) if lines else "no model loaded")
+
+
+def _instances(state: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+    return {i["instance"]: i for i in (state or {}).get("status", {}).get("instances", [])
+            if i.get("state") not in (None, "stopped")}
+
+
+def _model_name(inst: dict[str, Any]) -> str:
+    name = (inst.get("served_models") or [None])[0] or (inst.get("load_options") or {}).get("model") or "model"
+    return name.replace("\\", "/").split("/")[-1]
+
+
+def _on_gpus(inst: dict[str, Any]) -> str:
+    idx = inst.get("gpu_indices")
+    return f" on GPU {'+'.join(str(i) for i in idx)}" if idx else ""
+
+
+def _instance_event(name: str, i: dict[str, Any]) -> list[tuple[str, str]]:
+    st, model = i.get("state"), _model_name(i)
+    if st == "starting":
+        return [("Loading model", f"{name}: {model}{_on_gpus(i)}")]
+    if st in ("ready", "external"):
+        secs = f" in {i['load_seconds']:.0f}s" if i.get("load_seconds") else ""
+        return [("Model ready", f"{name}: {model} loaded{secs}{_on_gpus(i)}")]
+    if st == "failed":
+        return [("Model failed to load", f"{name}: {(i.get('error') or 'see the log')[:180]}")]
+    return []
+
+
+def events(prev: dict[str, Any] | None, cur: dict[str, Any] | None,
+           first: bool = False) -> list[tuple[str, str]]:
+    """Toasts (title, message) for what changed between two /api/state polls."""
+    if first:
+        return []
+    if prev is not None and cur is None:
+        return [("unsloth-mcp stopped answering", "The server is down. Loaded models may be gone.")]
+    if prev is None and cur is not None:
+        return [("unsloth-mcp is back", "The server is answering again.")]
+    out = []
+    before, after = _instances(prev), _instances(cur)
+    for name, i in after.items():
+        if i.get("state") != before.get(name, {}).get("state"):
+            out += _instance_event(name, i)
+    for name, i in before.items():
+        if name not in after:
+            out.append(("Model unloaded", f"{name}: {_model_name(i)}{_on_gpus(i)} freed"))
+    return out
 
 
 class TrayController:
@@ -75,6 +162,7 @@ class TrayController:
         self.proc: subprocess.Popen | None = None
         self.attached = False  # True when we found a server we did not start
         self._log = None
+        self._popup: subprocess.Popen | None = None
 
     # ---- server process ------------------------------------------------------------
     def server_up(self) -> bool:
@@ -109,6 +197,8 @@ class TrayController:
 
     def stop_server(self) -> None:
         """Unload every model, then stop the server if the tray started it."""
+        if self._popup is not None and self._popup.poll() is None:
+            self._popup.terminate()
         try:
             self.unload()
         except httpx.HTTPError:
@@ -166,6 +256,19 @@ class TrayController:
     def open_panel(self) -> None:
         webbrowser.open(f"{self.base}/")
 
+    def open_popup(self) -> None:
+        """The status popup (one row per GPU, with its light); a second click closes it."""
+        if self._popup is not None and self._popup.poll() is None:
+            self._popup.terminate()
+            self._popup = None
+            return
+        kwargs: dict[str, Any] = {}
+        if sys.platform == "win32":
+            kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+        self._popup = subprocess.Popen(
+            [sys.executable, "-m", "unsloth_mcp.popup", "--base", self.base,
+             "--style", self.cfg.mcp.panel_style], stdin=subprocess.DEVNULL, **kwargs)
+
     def open_log(self) -> None:
         if sys.platform == "win32":
             os.startfile(self.log_path)  # type: ignore[attr-defined]  # noqa: S606
@@ -173,10 +276,42 @@ class TrayController:
             webbrowser.open(self.log_path.as_uri())
 
 
-def _icon_image(colour: tuple[int, int, int], unsloth: bool = False):
-    """The tray icon: a status dot, or Unsloth's sticker with a status badge."""
+def _light(segments, size: int):
+    """A round light of `size` px: one pie slice per segment, with a glow when lit."""
+    from PIL import Image, ImageDraw, ImageFilter
+
+    pad = max(3, size // 5)  # room for the glow
+    full = size + 2 * pad
+    img = Image.new("RGBA", (full, full), (0, 0, 0, 0))
+    if any(lit for _, lit in segments):
+        halo = Image.new("RGBA", (full, full), (0, 0, 0, 0))
+        hd = ImageDraw.Draw(halo)
+        _pie(hd, (pad - 1, pad - 1, pad + size, pad + size), segments, alpha=150, lit_only=True)
+        img.alpha_composite(halo.filter(ImageFilter.GaussianBlur(pad / 2)))
+    _pie(ImageDraw.Draw(img), (pad, pad, pad + size - 1, pad + size - 1), segments)
+    return img, pad
+
+
+def _pie(d, box, segments, alpha: int = 255, lit_only: bool = False) -> None:
+    step = 360 / len(segments)
+    for n, (rgb, lit) in enumerate(segments):
+        if lit_only and not lit:
+            continue
+        if len(segments) == 1:
+            d.ellipse(box, fill=tuple(rgb) + (alpha,))
+        else:  # first GPU on the left half, second on the right
+            d.pieslice(box, 90 + n * step, 90 + (n + 1) * step, fill=tuple(rgb) + (alpha,))
+
+
+def _icon_image(segments, unsloth: bool = False):
+    """The tray icon: a status light, or Unsloth's sticker with the light as a badge.
+
+    `segments` is light_segments()'s list, or one (r, g, b) colour for a plain lit light.
+    """
     from PIL import Image, ImageDraw
 
+    if isinstance(segments, tuple):
+        segments = [(segments, True)]
     img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     sticker_path = brand_file("sticker-96.png") if unsloth else None
@@ -184,16 +319,19 @@ def _icon_image(colour: tuple[int, int, int], unsloth: bool = False):
         sticker = Image.open(sticker_path).convert("RGBA").resize((60, 60), Image.LANCZOS)
         img.alpha_composite(sticker, (0, 0))
         d.ellipse((34, 34, 63, 63), fill=(24, 24, 24, 255))  # dark ring keeps the badge visible
-        d.ellipse((38, 38, 59, 59), fill=colour + (255,))
+        light, pad = _light(segments, 22)
+        img.alpha_composite(light.crop((pad - 2, pad - 2, pad + 24, pad + 24)), (36, 36))
         return img
     d.rounded_rectangle((4, 4, 60, 60), radius=14, fill=(24, 24, 27, 255))
-    d.ellipse((18, 18, 46, 46), fill=colour + (255,))
+    light, pad = _light(segments, 30)
+    img.alpha_composite(light, (17 - pad, 17 - pad))
     return img
 
 
 def build_menu(pystray, ctl: TrayController):
     items = [
-        pystray.MenuItem("Open control panel", lambda: ctl.open_panel(), default=True),
+        pystray.MenuItem("GPU status", lambda: _safe(ctl.open_popup), default=True),  # left-click
+        pystray.MenuItem("Open control panel", lambda: ctl.open_panel()),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem(f"Load model (default: {ctl.cfg.defaults.preset})",
                          lambda: _safe(ctl.load)),
@@ -212,22 +350,30 @@ def build_menu(pystray, ctl: TrayController):
     return pystray.Menu(*items)
 
 
-def run_tray(ctl: TrayController, poll_s: float = 10.0) -> None:
+def run_tray(ctl: TrayController, poll_s: float = 3.0) -> None:
     import pystray
 
     unsloth = ctl.cfg.mcp.panel_style.startswith("unsloth")
-    icon = pystray.Icon("unsloth-mcp", _icon_image(COLOURS["idle"], unsloth), "unsloth-mcp",
+    colours = ctl.cfg.mcp.gpu_colors
+    icon = pystray.Icon("unsloth-mcp", _icon_image([(COLOURS["idle"], False)], unsloth), "unsloth-mcp",
                         build_menu(pystray, ctl))
     stop = threading.Event()
 
     def poll() -> None:
-        last = None
+        last, prev, first = None, None, True
         while not stop.is_set():
             st = ctl.state()
-            key = overall_state(st)
-            if key != last:
-                icon.icon = _icon_image(COLOURS[key], unsloth)
-                last = key
+            if ctl.cfg.mcp.notifications:
+                for title, msg in events(prev, st, first):
+                    try:
+                        icon.notify(msg, title)  # a Windows toast from the tray icon
+                    except Exception as exc:  # noqa: BLE001  a toast must never stop the polling
+                        _report(f"toast failed: {exc}")
+            prev, first = st, False
+            _, segs = light_segments(st, colours)
+            if segs != last:
+                icon.icon = _icon_image(segs, unsloth)
+                last = segs
             icon.title = summary(st)[:127]  # Windows tooltips are limited to 128 chars
             stop.wait(poll_s)
 

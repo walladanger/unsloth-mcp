@@ -138,6 +138,11 @@ input:focus,select:focus{border-color:var(--sel)}
 .dot.busy{background:var(--acc);animation:pulse 1s infinite alternate}
 @keyframes pulse{to{opacity:.35}}
 @media(prefers-reduced-motion:reduce){.dot.busy{animation:none}}
+/* GPU lights: dim while a model loads on that GPU, then brighter with a faint glow */
+.dot.gpu{transition:background .6s,box-shadow .6s,filter .6s}
+.dot.gpu.lit,.dot.gpu.part{box-shadow:0 0 6px 1px color-mix(in srgb,var(--glow) 55%,transparent)}
+.inst h3 .dot{display:inline-block;margin-right:8px;vertical-align:middle}
+@media(prefers-reduced-motion:reduce){.dot.gpu{transition:none}}
 .stylepick{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--mute)}
 .stylepick select{width:auto;min-height:36px;padding:4px 8px;font-size:14px}
 

@@ -301,6 +301,7 @@ def test_control_panel(server):
     st = httpx.get(base + "/api/state").json()
     assert st["presets"]["auto_would_pick"] == "full"
     assert st["models"]["models"][0]["name"] == "Qwen4-35B-A3B-UD-Q8_K_XL"
+    assert st["gpu_colors"] == {"1": "#22D3EE", "2": "#A78BFA"}
 
     evil = httpx.post(base + "/api/load", json={}, headers={"Origin": "https://evil.example"})
     assert evil.status_code == 403
