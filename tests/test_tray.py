@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from unsloth_mcp.config import load_config
-from unsloth_mcp.tray import COLOURS, TrayController, overall_state, summary
+from unsloth_mcp.tray import COLOURS, TrayController, light_segments, overall_state, summary
 
 FAKE = Path(__file__).with_name("fake_engine.py")
 
@@ -98,7 +98,8 @@ def test_load_error_is_raised(ctl: TrayController):
         ctl.load("nope")
 
 
-def test_states_and_icon():
+def test_states_and_icon(tmp_path, monkeypatch):
+    monkeypatch.setenv("UNSLOTH_MCP_BRAND_DIR", str(tmp_path / "none"))
     assert overall_state(None) == "failed"
     mk = lambda *s: {"status": {"instances": [{"instance": "main", "state": x} for x in s]}}  # noqa: E731
     assert overall_state(mk()) == "idle"
@@ -109,6 +110,55 @@ def test_states_and_icon():
     pytest.importorskip("PIL")
     from unsloth_mcp.tray import _icon_image
     assert _icon_image(COLOURS["ready"]).size == (64, 64)
+    plain = _icon_image(COLOURS["failed"], unsloth=True)  # logo not fetched: plain icon
+    assert plain.getpixel((32, 32))[:3] == COLOURS["failed"]
+
+
+GPU_COLOURS = {"1": "#22D3EE", "2": "#A78BFA"}
+CYAN, VIOLET = (0x22, 0xD3, 0xEE), (0xA7, 0x8B, 0xFA)
+
+
+def _st(*inst):
+    return {"status": {"instances": [{"instance": f"m{n}", **i} for n, i in enumerate(inst)]}}
+
+
+def test_light_follows_gpu_colour():
+    # loading: the GPU's colour at half brightness, not lit
+    key, segs = light_segments(_st({"state": "starting", "gpu_indices": [1]}), GPU_COLOURS)
+    assert key == "starting" and segs == [((17, 106, 119), False)]
+    # ready: full colour, lit
+    assert light_segments(_st({"state": "ready", "gpu_indices": [1]}), GPU_COLOURS)[1] == [(CYAN, True)]
+    # one model on both GPUs: two halves, in GPU order
+    assert light_segments(_st({"state": "ready", "gpu_indices": [2, 1]}), GPU_COLOURS)[1] == \
+        [(CYAN, True), (VIOLET, True)]
+    # two models, one still loading: that GPU stays dim
+    segs = light_segments(_st({"state": "ready", "gpu_indices": [1]},
+                              {"state": "starting", "gpu_indices": [2]}), GPU_COLOURS)[1]
+    assert segs == [(CYAN, True), ((84, 70, 125), False)]
+    # no GPUs chosen means all of them: every configured colour
+    assert len(light_segments(_st({"state": "ready", "gpu_indices": None}), GPU_COLOURS)[1]) == 2
+    # an unconfigured GPU falls back to green; failed and idle keep red and grey
+    assert light_segments(_st({"state": "ready", "gpu_indices": [5]}), GPU_COLOURS)[1] == \
+        [((0x22, 0xC5, 0x5E), True)]
+    assert light_segments(_st({"state": "failed", "gpu_indices": [1]}), GPU_COLOURS)[1] == \
+        [(COLOURS["failed"], False)]
+    assert light_segments(_st(), GPU_COLOURS)[1] == [(COLOURS["idle"], False)]
+
+
+def test_lit_icon_glows_and_dim_does_not(tmp_path, monkeypatch):
+    monkeypatch.setenv("UNSLOTH_MCP_BRAND_DIR", str(tmp_path / "none"))
+    pytest.importorskip("PIL")
+    from unsloth_mcp.tray import _icon_image
+    dim = _icon_image([((17, 106, 119), False)])
+    lit = _icon_image([(CYAN, True)])
+    assert dim.getpixel((32, 32))[:3] == (17, 106, 119)
+    assert lit.getpixel((32, 32))[:3] == CYAN
+    # just outside the light: the glow tints the background only when lit
+    assert dim.getpixel((32, 15))[:3] == (24, 24, 27)
+    _, g, b = lit.getpixel((32, 15))[:3]
+    assert b > 27 and g > 24
+    halves = _icon_image([(CYAN, True), (VIOLET, True)])
+    assert halves.getpixel((24, 32))[:3] == CYAN and halves.getpixel((40, 32))[:3] == VIOLET
 
 
 def test_menu_builds(ctl: TrayController):
@@ -116,6 +166,40 @@ def test_menu_builds(ctl: TrayController):
     pystray = pytest.importorskip("pystray")
     from unsloth_mcp.tray import build_menu
     labels = [i.text for i in build_menu(pystray, ctl).items if i is not pystray.Menu.SEPARATOR]
-    assert labels == ["Open control panel", "Load model (default: lean)", "Load model (full)",
+    assert labels == ["GPU status", "Open control panel", "Load model (default: lean)", "Load model (full)",
                       "Load model (lean)", "Unload all models", "Open server log",
                       "Quit (unloads models)"]
+
+
+def test_toast_events():
+    from unsloth_mcp.tray import events
+    loading = _st({"state": "starting", "gpu_indices": [1, 2],
+                   "load_options": {"model": "D:\\Models\\Qwen4.gguf"}})
+    ready = _st({"state": "ready", "gpu_indices": [1, 2], "load_seconds": 41.2,
+                 "served_models": ["Qwen4.gguf"]})
+    assert events(None, ready, first=True) == []  # nothing on start-up
+    assert events(_st(), loading) == [("Loading model", "m0: Qwen4.gguf on GPU 1+2")]
+    assert events(loading, ready) == [("Model ready", "m0: Qwen4.gguf loaded in 41s on GPU 1+2")]
+    assert events(ready, ready) == []
+    failed = _st({"state": "failed", "error": "out of memory"})
+    assert events(loading, failed) == [("Model failed to load", "m0: out of memory")]
+    assert events(ready, _st()) == [("Model unloaded", "m0: Qwen4.gguf on GPU 1+2 freed")]
+    assert events(ready, None)[0][0] == "unsloth-mcp stopped answering"
+    assert events(None, _st())[0][0] == "unsloth-mcp is back"
+
+
+def test_popup_rows_list_every_gpu():
+    from unsloth_mcp.popup import gpu_rows
+    st = _st({"state": "ready", "gpu_indices": [1], "served_models": ["Qwen4.gguf"],
+              "load_options": {"context_length": 524288}},
+             {"state": "starting", "gpu_indices": [2], "load_options": {"model": "small.gguf"}})
+    st["status"]["gpus"] = [
+        {"index": 0, "name": "NVIDIA GeForce RTX 4070", "used_mib": 900, "total_mib": 12282},
+        {"index": 1, "name": "NVIDIA GeForce RTX 3090", "used_mib": 23000, "total_mib": 24576},
+        {"index": 2, "name": "NVIDIA GeForce RTX 3090", "used_mib": 4000, "total_mib": 24576}]
+    rows = gpu_rows(st, GPU_COLOURS)
+    assert [r["index"] for r in rows] == [0, 1, 2]
+    assert rows[0]["reserved"] and rows[0]["state"] == "not used by unsloth-mcp"
+    assert rows[1] == {**rows[1], "name": "RTX 3090", "light": "#22D3EE", "lit": True,
+                       "state": "ready", "models": ["m0: Qwen4.gguf · 512K"]}
+    assert rows[2]["light"] == "#54467D" and rows[2]["lit"] is False and rows[2]["state"] == "loading"

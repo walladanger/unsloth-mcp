@@ -2,6 +2,7 @@
 
   unsloth-mcp [--config PATH] [--stdio]     run the MCP server and control panel
   unsloth-mcp measure [--preset NAME ...]   load each preset once and report memory and speed
+  unsloth-mcp get-unsloth-logo              download Unsloth's logo for the Unsloth styles
 """
 
 from __future__ import annotations
@@ -38,6 +39,20 @@ def measure_main(argv: list[str]) -> int:
                        report_dir=args.report_dir, scan_only=args.scan_only)
 
 
+def get_logo_main() -> int:
+    from .brand import brand_dir, fetch
+
+    try:
+        for path in fetch():
+            print(f"saved {path}")
+    except Exception as exc:  # noqa: BLE001
+        print(f"Could not download the Unsloth logo: {exc}", file=sys.stderr)
+        return 1
+    print(f"Unsloth's logo is in {brand_dir()} for the Unsloth panel styles and tray icon. "
+          "It is Unsloth's trademark: keep it on this PC.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     return diag.launch(COMPONENT, _main, argv)
 
@@ -46,6 +61,8 @@ def _main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["measure"]:
         return measure_main(argv[1:])
+    if argv[:1] == ["get-unsloth-logo"]:
+        return get_logo_main()
     ap = argparse.ArgumentParser(prog="unsloth-mcp", description=__doc__)
     ap.add_argument("--config", help="Path to config.toml (default ~/.unsloth-mcp/config.toml)")
     ap.add_argument("--stdio", action="store_true",

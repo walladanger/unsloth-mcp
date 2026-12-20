@@ -5,7 +5,7 @@
 backend = "unsloth"              # or "llama-server" to run llama.cpp's server directly
 command = "unsloth"              # full path if it is not on PATH, e.g. 'C:\Users\you\.unsloth\bin\unsloth.exe'
 host = "127.0.0.1"               # "0.0.0.0" to serve other machines on your network
-port = 8888                      # API port apps use for the first model; a second model gets 8889
+port = 8888                      # API port apps use for the first model; then 8889 and 8890
 api_key = ""                     # sk-unsloth-...; or set UNSLOTH_API_KEY. Empty: read from engine output
 extra_args = ["--disable-tools"] # keep Unsloth's built-in web/python/bash tools off for API use
 startup_timeout_s = 1800
@@ -58,5 +58,12 @@ port = 8765                      # MCP endpoint: http://127.0.0.1:8765/mcp
 max_request_mb = 64
 autoload_on_start = false        # true: load the default model when the MCP server starts
 panel_style = "smolagent"        # control panel look: smolagent, smolagent-light, smolagent-dark,
-                                 # revline-garage, revline-telemetry, revline-studio-day, revline-studio-night
-max_models = 3                   # models loaded at the same time (one big, or two smaller)
+                                 # revline-garage, revline-telemetry, revline-studio-day, revline-studio-night,
+                                 # unsloth, unsloth-light, unsloth-dark (also switches the tray icon)
+max_models = 3                   # models loaded at the same time (subject to available memory)
+# Status-light colour for each GPU, by nvidia-smi number (run nvidia-smi -L to see them).
+# The tray icon and the panel show a GPU's colour dimmed while a model loads on it, then
+# bright with a faint glow once it is ready. A model on both GPUs shows both, as halves.
+# GPUs not listed keep the plain look. Failed stays red, nothing loaded grey.
+gpu_colors = { "0" = "#22D3EE", "1" = "#A78BFA", "2" = "#F87171" }
+notifications = true             # tray toasts: loading, ready, failed, unloaded, server down

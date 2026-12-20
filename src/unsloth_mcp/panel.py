@@ -8,6 +8,8 @@ from urllib.parse import urlparse
 
 from . import diagnostics as diag
 from starlette.requests import Request
+
+from .brand import brand_file
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
 if TYPE_CHECKING:
@@ -18,7 +20,8 @@ if TYPE_CHECKING:
 _LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]"}
 STATIC = Path(__file__).with_name("static")
 STYLES = {"smolagent", "smolagent-light", "smolagent-dark", "revline-garage",
-          "revline-telemetry", "revline-studio-day", "revline-studio-night"}
+          "revline-telemetry", "revline-studio-day", "revline-studio-night",
+          "unsloth", "unsloth-light", "unsloth-dark"}
 _TYPES = {".css": "text/css", ".js": "text/javascript", ".woff2": "font/woff2",
           ".ttf": "font/ttf", ".txt": "text/plain"}
 
@@ -79,6 +82,14 @@ def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
             return Response(status_code=403)
         return JSONResponse(diag.snapshot(300), headers={"Cache-Control": "no-store"})
 
+    @mcp.custom_route("/brand/unsloth/{name}", methods=["GET"], include_in_schema=False)
+    async def brand(request: Request) -> Response:
+        # Unsloth's logo, only if the user fetched it (unsloth-mcp get-unsloth-logo).
+        path = brand_file(request.path_params["name"])
+        if path is None:
+            return Response("Not found", status_code=404)
+        return FileResponse(path, media_type="image/png", headers={"Cache-Control": "no-cache"})
+
     @mcp.custom_route("/api/state", methods=["GET"], include_in_schema=False)
     async def state(_request: Request) -> Response:
         try:
@@ -89,6 +100,7 @@ def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
                 "connections": await ctl.connection_info(),
                 "defaults": {"model": ctl.cfg.defaults.model, "gpus": ctl.cfg.defaults.gpus,
                              "preset": ctl.cfg.defaults.preset},
+                "gpu_colors": ctl.cfg.mcp.gpu_colors,
             })
         except Exception as exc:  # noqa: BLE001  shown in the panel
             return _err(exc, 500)
