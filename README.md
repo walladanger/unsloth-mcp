@@ -37,14 +37,14 @@ waits until the model answers, and stops the whole process tree to unload.
   becomes Unsloth's sticker with a status badge. Without it they show a text label instead.
   `[mcp] panel_style` in `config.toml` sets the default. The fonts (Barlow, JetBrains Mono,
   DM Sans, Inter; SIL OFL) are bundled, so the panel works offline.
-- **GPU status lights:** each GPU has its own colour (`[mcp] gpu_colors`, cyan for GPU 1 and
-  violet for GPU 2 by default). While a model loads, the tray icon and the panel's status dots
+- **GPU status lights:** each GPU has its own colour (`[mcp] gpu_colors`, cyan for GPU 0,
+  violet for GPU 1 and coral red for GPU 2 by default). While a model loads, the tray icon and the panel's status dots
   show that GPU's colour dimmed; once the model answers, the colour brightens with a faint glow,
   like a light switching on. A model spread over both GPUs shows both colours as halves, and
   the panel's memory bars use each GPU's colour too. Failed is still red and idle grey.
 - **Tray popup and toasts:** left-click the tray icon for a small status window by the clock:
   one row per GPU in the PC with its light, what is loaded on it and its VRAM, then free VRAM
-  and RAM, and Load, Unload all and Control panel buttons. GPUs with no colour (the RTX 4070)
+  and RAM, and Load, Unload all and Control panel buttons. GPUs without a configured colour
   are listed as not used. The tray also shows a Windows notification when a model starts
   loading, is ready, fails or is unloaded, and when the server stops or comes back
   (`[mcp] notifications = false` turns them off).
@@ -106,14 +106,14 @@ shared system memory. Treat that preset as not fitting.
 ## One big model or two smaller ones
 
 - **One big model:** `load_model()` uses the defaults: your Qwen4 file, 512K, both 3090s.
-- **Two models:** give each one its own instance name and GPU, for example
+- **Up to three models by default:** see [three-GPU setup](docs/three-gpu.md). For two models, give each one its own instance name and GPU, for example
   `load_model(model="<first>", instance="main", gpus=["1"])` and
   `load_model(model="<second>", instance="small", gpus=["2"])`.
   The first gets port 8888 and the second 8889. `server_status` shows the GPU numbers, and
   `load_model` warns if two models share a GPU.
 - GPUs are picked by name fragment (`"3090"`) or by nvidia-smi number. The server sets
-  `CUDA_DEVICE_ORDER=PCI_BUS_ID` so the numbers match nvidia-smi, and the 4070 is never used
-  unless you name it.
+  `CUDA_DEVICE_ORDER=PCI_BUS_ID` so the numbers match nvidia-smi, and the default "3090" filter
+  leaves the 4070 available for an explicit assignment.
 
 ## Install (Windows)
 

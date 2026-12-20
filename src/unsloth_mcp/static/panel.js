@@ -202,6 +202,40 @@ function render(s) {
     ps.append(none);
     ps.value = s.defaults.preset;
     $("gpus").value = (s.defaults.gpus || []).join(",");
+    if (st.gpus?.length >= 3) {
+      const rows = ["A", "B", "C"].map((slot, index) => {
+        const label = el("strong", "", "GPU " + slot);
+        label.style.color = ["#38bdf8", "#a78bfa", "#f87171"][index];
+        const gpu = document.createElement("select");
+        for (const card of st.gpus) gpu.add(new Option(card.name + " · " + card.bus, card.uuid));
+        gpu.selectedIndex = index;
+        const model = document.createElement("select");
+        model.add(new Option("Select local model", ""));
+        for (const m of s.models.models) model.add(new Option(m.name + " · " + m.size_gb + " GB", m.path));
+        const ctx = document.createElement("input");
+        ctx.type = "number";
+        ctx.value = "32768";
+        gpu.setAttribute("aria-label", slot + " device");
+        model.setAttribute("aria-label", slot + " model");
+        ctx.setAttribute("aria-label", slot + " context tokens");
+        $("tripleRows").append(label, gpu, model, ctx);
+        return () => ({uuid: gpu.value, model: model.value, context: Number(ctx.value)});
+      });
+      const button = $("tripleLoad"), status = $("tripleStatus");
+      button.disabled = false;
+      button.onclick = async () => {
+        button.disabled = true;
+        const assignments = rows.map(read => read());
+        try {
+          const plan = await api("/api/triple", {assignments, preview:true});
+          if (!confirm(plan.note + " Start three local models?")) return;
+          status.textContent = "Starting in sequence. Check Loaded models for progress.";
+          await api("/api/triple", {assignments, preview:false});
+          status.textContent = "Three endpoints ready.";
+        } catch (error) { status.textContent = error.message; }
+        finally { button.disabled = false; refresh(); }
+      };
+    } else $("tripleStatus").textContent = "Three visible NVIDIA devices required.";
     firstLoad = false;
   }
 
@@ -223,8 +257,16 @@ function render(s) {
 }
 
 async function refresh() {
-  try { render(await api("/api/state")); }
-  catch (e) { clearLight($("statusDot"), "dot bad"); $("statusText").textContent = "Server not answering"; }
+  try {
+    const state = await api("/api/state");
+    window.panelHealth("state.received");
+    render(state);
+    window.panelHealth("render.ready");
+  } catch (e) {
+    window.panelHealth("refresh.failed");
+    clearLight($("statusDot"), "dot bad");
+    $("statusText").textContent = "Refresh failed — see Diagnostics";
+  }
 }
 
 async function showLogs(name) {

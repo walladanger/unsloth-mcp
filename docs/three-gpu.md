@@ -1,0 +1,30 @@
+# Three independent GPU workers
+
+Start one controller, then open its existing panel. New installations default
+to three instances. If your current config explicitly sets a limit of two,
+change max_models under [mcp] to 3 and restart after draining sessions.
+Keep the controller on loopback. The panel can start processes.
+
+1. Choose one NVIDIA device per row. Use the PCI bus label to distinguish
+   identical cards. Select a local GGUF per row and context in tokens.
+2. Choose Load all three. The panel previews weight headroom and asks for
+   confirmation. This requires an idle controller. KV and work buffers can
+   still exhaust memory. Start with small files at 32768 tokens.
+3. The controller starts gpu-a, gpu-b and gpu-c sequentially. Check loaded
+   models, logs and connection_info for actual ports. Point clients at the
+   returned /v1 URLs. A tray tooltip displays requested GPU indices.
+4. To call three_gpu_profile via MCP, pass assignments as three objects
+   each containing uuid from server_status, model from list_local_models
+   (absolute path), and context (integer tokens). Preview defaults to true.
+   To apply, resend with preview false and allow up to 240 seconds per
+   worker plus overhead. Never retry until server_status is reconciled.
+
+Each worker receives its own CUDA_VISIBLE_DEVICES. Use a CUDA backend
+that honors this environment variable. Verify physical residency with
+GPU process telemetry. Indices displayed by the controller describe
+selection only. Shared GPU memory, external jobs and backends that reset
+device visibility can invalidate the estimate. No global CUDA changes.
+
+This feature uses the standalone supervisor. The Studio fork's gpu_ids
+option is a separate native MCP path. Do not launch duplicate copies of
+the same workload through both. No Windows automation service is required.

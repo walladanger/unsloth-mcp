@@ -23,6 +23,9 @@ from typing import Any
 
 import httpx
 import psutil
+from . import diagnostics as diag
+
+COMPONENT = "tray"
 
 from .brand import brand_file
 from .config import Config, load_config
@@ -98,7 +101,9 @@ def summary(state: dict[str, Any] | None) -> str:
         if i.get("state") in (None, "stopped"):
             continue
         model = (i.get("served_models") or [None])[0] or "loading"
-        lines.append(f"{i['instance']}: {i['state']} ({model})")
+        indices = i.get("gpu_indices") or []
+        tag = " GPU " + "+".join(map(str, indices)) if indices else ""
+        lines.append(f"{i['instance']}: {i['state']} ({model}){tag}")
     return "unsloth-mcp\n" + ("\n".join(lines) if lines else "no model loaded")
 
 
@@ -173,6 +178,7 @@ class TrayController:
 
     def start_server(self, timeout: float = 30) -> None:
         if self.server_up():
+            diag.event("tray.attach")
             self.attached = True
             return
         cmd = [sys.executable, "-m", "unsloth_mcp"]
@@ -183,8 +189,10 @@ class TrayController:
         kwargs: dict[str, Any] = {}
         if sys.platform == "win32":
             kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+        diag.event("tray.spawn")
         self.proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT,
                                      stdin=subprocess.DEVNULL, **kwargs)
+        diag.event("tray.child", child_pid=self.proc.pid)
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             if self.proc.poll() is not None:
@@ -344,6 +352,8 @@ def build_menu(pystray, ctl: TrayController):
     items += [
         pystray.MenuItem("Unload all models", lambda: _safe(ctl.unload)),
         pystray.Menu.SEPARATOR,
+        pystray.MenuItem("Diagnostics", lambda: webbrowser.open(f"{ctl.base}/#diagnostics")),
+        pystray.MenuItem("Diagnostic log folder", lambda: webbrowser.open(diag.ROOT.as_uri())),
         pystray.MenuItem("Open server log", lambda: ctl.open_log()),
         pystray.MenuItem("Quit (unloads models)", lambda icon: icon.stop()),
     ]
@@ -363,6 +373,8 @@ def run_tray(ctl: TrayController, poll_s: float = 3.0) -> None:
         last, prev, first = None, None, True
         while not stop.is_set():
             st = ctl.state()
+            if first or overall_state(st) != overall_state(prev):
+                diag.event("tray.health." + overall_state(st))
             if ctl.cfg.mcp.notifications:
                 for title, msg in events(prev, st, first):
                     try:
@@ -379,6 +391,7 @@ def run_tray(ctl: TrayController, poll_s: float = 3.0) -> None:
 
     def setup(ic) -> None:
         ic.visible = True
+        diag.event("tray.visible")
         threading.Thread(target=poll, daemon=True).start()
 
     try:
@@ -398,26 +411,36 @@ def _safe(fn, *args) -> None:
     try:
         fn(*args)
     except Exception as exc:  # noqa: BLE001  never let a menu click kill the tray
+        diag.event("tray.failure", error=exc)
         _report(str(exc))
 
 
 def main(argv: list[str] | None = None) -> int:
+    return diag.launch(COMPONENT, _main, argv)
+
+
+def _main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="unsloth-mcp-tray", description=__doc__.splitlines()[0])
     ap.add_argument("--config", help="Path to config.toml (default ~/.unsloth-mcp/config.toml)")
     ap.add_argument("--load", action="store_true",
                     help="Load the default model as soon as the server is up")
     args = ap.parse_args(argv)
     try:
+        diag.event("tray.ui.import")
         import PIL  # noqa: F401
         import pystray  # noqa: F401
     except Exception:  # noqa: BLE001  ImportError, or no display on Linux
+        diag.event("tray.ui.unavailable")
         _report('the tray needs extra packages: pip install ".[tray]"')
         return 2
-    cfg = load_config(args.config)
+    with diag.span("config"):
+        cfg = load_config(args.config)
     ctl = TrayController(cfg, args.config)
     try:
-        ctl.start_server()
+        with diag.span("tray.connect"):
+            ctl.start_server()
     except RuntimeError as exc:
+        diag.event("tray.failure", error=exc)
         _report(str(exc))
         return 1
     if args.load:

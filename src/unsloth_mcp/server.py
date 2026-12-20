@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import socket
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -13,6 +14,7 @@ import httpx
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
+from . import diagnostics as diag
 from .config import Config
 from .models import resolve_model, scan_model_dirs
 from .presets import choose_preset, fits, free_memory
@@ -35,7 +37,8 @@ def user_errors(fn):
     @functools.wraps(fn)
     async def wrapper(*args, **kwargs):
         try:
-            return await fn(*args, **kwargs)
+            with diag.span("mcp." + fn.__name__, quiet=fn.__name__ in {"server_status", "get_diagnostics"}):
+                return await fn(*args, **kwargs)
         except (RuntimeError, ValueError, TimeoutError, OSError, httpx.HTTPError) as exc:
             raise ToolError(str(exc) or exc.__class__.__name__) from exc
 
@@ -67,7 +70,7 @@ class EngineManager:
         """Return the supervisor for `name`, creating it on a free port if needed."""
         with self._lock:
             sup = self._instances.get(name)
-            if sup is not None:
+            if sup is not None and sup.active:
                 return sup
             active = [s for s in self._instances.values() if s.active]
             if len(active) >= self.cfg.mcp.max_models:
@@ -79,8 +82,18 @@ class EngineManager:
             for n in [n for n, s in self._instances.items() if not s.active]:
                 del self._instances[n]  # free idle names so their ports can be reused
             used = {s.port for s in self._instances.values()}
-            port = next(p for p in range(self.cfg.engine.port, self.cfg.engine.port + 100)
-                        if p not in used)
+            host = self.cfg.engine.host
+            for port in range(self.cfg.engine.port, min(65536, self.cfg.engine.port + 100)):
+                if port in used:
+                    continue
+                try:
+                    with socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET) as probe:
+                        probe.bind((host, port))
+                    break
+                except OSError:
+                    continue
+            else:
+                raise RuntimeError("No free engine port in the configured range.")
             sup = EngineSupervisor(self.cfg, name=name, port=port)
             self._instances[name] = sup
             return sup
@@ -105,6 +118,7 @@ class Controller:
     def __init__(self, cfg: Config):
         self.cfg = cfg
         self.mgr = EngineManager(cfg)
+        self._mutation = anyio.Lock()
 
     def default_opts(self, model: str) -> LoadOptions:
         d = self.cfg.defaults
@@ -173,7 +187,59 @@ class Controller:
                 "lines": sup.logs(max(1, min(lines, 2000)))}
 
     # ---- change --------------------------------------------------------------------
-    async def load(self, *, model: str | None = None, instance: str = "main",
+    async def load(self, **kwargs: Any) -> dict[str, Any]:
+        async with self._mutation:
+            return await self._load(**kwargs)
+
+    async def triple(self, assignments: list[dict], preview: bool = True) -> dict:
+        """Reserve exclusive devices for three independent local GGUF workers."""
+        async with self._mutation:
+            if self.cfg.mcp.max_models < 3:
+                raise ValueError("Set [mcp] max_models = 3 and restart the controller.")
+            if any(s.active for s in self.mgr.all()):
+                raise ValueError("An instance is active. Drain it before applying this profile.")
+            if not isinstance(assignments, list) or len(assignments) != 3:
+                raise ValueError("Select exactly three devices.")
+            devices = {g["uuid"]: g for g in (await anyio.to_thread.run_sync(list_gpus) or [])}
+            models = {m["path"]: m for m in (await self.models())["models"]}
+            plan = []
+            for slot, row in zip("abc", assignments):
+                if not isinstance(row, dict) or set(row) != {"uuid", "model", "context"}:
+                    raise ValueError("Each assignment requires uuid, model and context.")
+                gpu = devices.pop(row["uuid"], None)
+                model = models.get(row["model"])
+                if not gpu or not model:
+                    raise ValueError("Missing or repeated GPU, or model outside local inventory.")
+                ctx = row["context"]
+                if type(ctx) is not int or not 512 <= ctx <= 1048576:
+                    raise ValueError("Context must be 512 to 1048576 tokens.")
+                free = gpu["total_mib"] - gpu["used_mib"]
+                reserve = 2560 if "4070" in gpu["name"] else 2048
+                if model["size_gb"] * 1e9 > (free - reserve) * 1048576:
+                    raise ValueError(f"GPU {slot.upper()} lacks weight headroom.")
+                plan.append(dict(instance=f"gpu-{slot}", model=row["model"], gpus=[gpu["uuid"]],
+                                 context_length=ctx, parallel=1, mtp=False, offload_engram=False,
+                                 n_cpu_moe=0, tensor_split="", preset=""))
+            if preview:
+                return {"plan": plan, "note": "Weight screen only. KV and runtime buffers vary."}
+            started = []
+            try:
+                for item in plan:
+                    started.append(item["instance"])
+                    result = await self._load(**item, wait_seconds=240)
+                    if result["status"]["state"] != "ready":
+                        raise RuntimeError(f"{item['instance']} failed readiness. Check logs.")
+                return await self.connection_info()
+            except BaseException:
+                diag.event("profile.rollback", count=len(started))
+                with anyio.CancelScope(shield=True):
+                    for name in reversed(started):
+                        worker = self.mgr.find(name)
+                        if worker and worker.active:
+                            await anyio.to_thread.run_sync(worker.stop)
+                raise
+
+    async def _load(self, *, model: str | None = None, instance: str = "main",
                    preset: str | None = None, wait_seconds: int = 60,
                    **overrides: Any) -> dict[str, Any]:
         cfg = self.cfg
@@ -211,7 +277,10 @@ class Controller:
             if val is not None and key != "gpus":
                 setattr(opts, key, val)
 
-        cmd = await anyio.to_thread.run_sync(sup.start, opts)
+        with diag.span("engine.spawn"):
+            cmd = await anyio.to_thread.run_sync(sup.start, opts)
+            diag.event("engine.started", port=sup.port, context=opts.context_length,
+                       gpu_count=len(sup.gpu_indices))
         result["command"] = cmd
         if shared := self.mgr.gpu_conflicts(instance, sup.gpu_indices):
             result["warning"] = (f"This model shares GPUs with {shared}. Both may not fit; "
@@ -220,13 +289,20 @@ class Controller:
             try:
                 await anyio.to_thread.run_sync(sup.wait_ready, float(wait_seconds))
             except TimeoutError:
+                diag.event("engine.wait_timeout", port=sup.port)
                 pass  # still loading; reported below
             except RuntimeError as exc:
+                diag.event("engine.failed", error=exc, port=sup.port)
                 result["error"] = str(exc)
         result["status"] = await anyio.to_thread.run_sync(sup.status)
+        diag.event("engine." + result["status"]["state"], port=sup.port)
         return result
 
     async def unload(self, instance: str | None = None) -> dict[str, Any]:
+        async with self._mutation:
+            return await self._unload(instance)
+
+    async def _unload(self, instance: str | None) -> dict[str, Any]:
         targets = [self.mgr.get(instance)] if instance else [s for s in self.mgr.all() if s.active]
         stopped = []
         for s in targets:
@@ -255,14 +331,29 @@ def build_server(cfg: Config) -> tuple[MCPServer, Controller]:
 
     @asynccontextmanager
     async def lifespan(_server: MCPServer):
+        diag.event("lifespan.start")
         if cfg.mcp.autoload_on_start:
             await ctl.load(wait_seconds=0)
         try:
+            diag.event("lifespan.ready")
             yield {}
         finally:
-            await anyio.to_thread.run_sync(ctl.mgr.stop_all)
+            with diag.span("shutdown.workers"):
+                await anyio.to_thread.run_sync(ctl.mgr.stop_all)
 
     mcp = MCPServer(name="unsloth", instructions=INSTRUCTIONS, lifespan=lifespan)
+
+    @mcp.tool()
+    @user_errors
+    async def three_gpu_profile(assignments: list[dict[str, Any]], preview: bool = True) -> dict:
+        """Plan or apply three rows with uuid, model (local path), context (tokens). Preview first."""
+        return await ctl.triple(assignments, preview)
+
+    @mcp.tool()
+    @user_errors
+    async def get_diagnostics(limit: int = 100) -> dict[str, Any]:
+        """Read bounded, metadata-only events from this controller run."""
+        return diag.snapshot(limit)
 
     @mcp.tool()
     @user_errors

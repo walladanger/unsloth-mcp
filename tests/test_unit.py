@@ -168,7 +168,7 @@ def test_gpu_colors_config(tmp_path: Path):
     cfg = load_config(p)
     assert cfg.mcp.gpu_colors == {"1": "#FF8800", "2": "#00AA00"}
     assert gpu_color(cfg, 2) == "#00AA00" and gpu_color(cfg, 0) is None
-    assert Config().mcp.gpu_colors == {"1": "#22D3EE", "2": "#A78BFA"}
+    assert Config().mcp.gpu_colors == {"0": "#22D3EE", "1": "#A78BFA", "2": "#F87171"}
     for bad in ('{ "1" = "red" }', '{ "a" = "#112233" }', '"#112233"'):
         p.write_text(f"[mcp]\ngpu_colors = {bad}\n")
         with pytest.raises(ValueError, match="gpu_colors"):

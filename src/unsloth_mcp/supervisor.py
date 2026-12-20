@@ -48,7 +48,7 @@ def list_gpus() -> list[dict] | None:
     """GPUs as nvidia-smi numbers them (PCI bus order), or None without nvidia-smi."""
     try:
         out = subprocess.run(
-            ["nvidia-smi", "--query-gpu=index,name,memory.used,memory.total,utilization.gpu",
+            ["nvidia-smi", "--query-gpu=index,name,memory.used,memory.total,utilization.gpu,uuid,pci.bus_id",
              "--format=csv,noheader,nounits"],
             capture_output=True, text=True, timeout=5, check=True,
         ).stdout
@@ -57,9 +57,10 @@ def list_gpus() -> list[dict] | None:
     gpus = []
     for line in out.strip().splitlines():
         parts = [p.strip() for p in line.split(",")]
-        if len(parts) == 5:
+        if len(parts) == 7:
             gpus.append({"index": int(parts[0]), "name": parts[1], "used_mib": int(parts[2]),
-                         "total_mib": int(parts[3]), "util_pct": int(parts[4])})
+                         "total_mib": int(parts[3]), "util_pct": int(parts[4]) if parts[4].isdigit() else None,
+                         "uuid": parts[5], "bus": parts[6]})
     return gpus
 
 
@@ -77,7 +78,7 @@ def resolve_gpus(wanted: list[str], available: list[dict] | None) -> list[int]:
         if available is None:
             raise RuntimeError(f"Cannot match GPU name '{w}': nvidia-smi is not available. "
                                "Use GPU numbers instead.")
-        hits = [g["index"] for g in available if w.lower() in g["name"].lower()]
+        hits = [g["index"] for g in available if (w == g.get("uuid") if w.startswith("GPU-") else w.lower() in g["name"].lower())]
         if not hits:
             names = ", ".join(f"{g['index']}: {g['name']}" for g in available)
             raise RuntimeError(f"No GPU matches '{w}'. GPUs: {names}")
@@ -210,7 +211,10 @@ class EngineSupervisor:
                 )
             gpu_indices = resolve_gpus(opts.gpus, list_gpus() if opts.gpus else None)
             cmd = build_command(self.cfg, opts, self.port)
-            kwargs: dict = {"env": build_env(gpu_indices)}
+            env = build_env(gpu_indices)
+            if opts.gpus and all(g.startswith("GPU-") for g in opts.gpus):
+                env["CUDA_VISIBLE_DEVICES"] = ",".join(opts.gpus)
+            kwargs: dict = {"env": env}
             if sys.platform == "win32":
                 kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
             self._logs.clear()

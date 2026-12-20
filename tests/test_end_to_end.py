@@ -62,6 +62,7 @@ preset = "auto"
 [models]
 dirs = [{q(str(models))}]
 [mcp]
+max_models = 2
 port = {mport}
 panel_style = "revline-telemetry"
 [presets.full]
@@ -132,6 +133,8 @@ def test_full_flow(server):
             async with ClientSession(r, w) as s:
                 await s.initialize()
                 tools = {t.name for t in (await s.list_tools()).tools}
+                report = await call(s, "get_diagnostics", limit=50)
+                assert any(e["event"] == "lifespan.ready" for e in report["events"])
                 assert {"server_status", "list_local_models", "load_model", "unload_model",
                         "chat", "complete", "get_logs", "connection_info"} <= tools
 
@@ -283,6 +286,11 @@ def test_control_panel(server):
     _url, _eport, _used, mport = server
     base = f"http://127.0.0.1:{mport}"
     page = httpx.get(base + "/")
+    assert "diagnostics.js" in page.text
+    report = httpx.get(base + "/api/diagnostics")
+    assert report.headers["cache-control"] == "no-store"
+    assert report.json()["events"][-1]["event"] == "panel.open"
+    assert httpx.get(base + "/api/diagnostics", headers={"Origin": "https://example.org"}).status_code == 403
     assert page.status_code == 200 and "Unsloth control panel" in page.text
     assert 'data-style="revline-telemetry"' in page.text  # [mcp] panel_style
     css = httpx.get(base + "/static/panel.css")
@@ -301,7 +309,7 @@ def test_control_panel(server):
     st = httpx.get(base + "/api/state").json()
     assert st["presets"]["auto_would_pick"] == "full"
     assert st["models"]["models"][0]["name"] == "Qwen4-35B-A3B-UD-Q8_K_XL"
-    assert st["gpu_colors"] == {"1": "#22D3EE", "2": "#A78BFA"}
+    assert st["gpu_colors"] == {"0": "#22D3EE", "1": "#A78BFA", "2": "#F87171"}
 
     evil = httpx.post(base + "/api/load", json={}, headers={"Origin": "https://evil.example"})
     assert evil.status_code == 403

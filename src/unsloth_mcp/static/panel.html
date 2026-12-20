@@ -75,8 +75,22 @@
   </div>
   <div class="col">
     <section class="card">
+      <h2>Independent GPUs</h2>
+      <div id="tripleRows"></div>
+      <button class="pri" id="tripleLoad" disabled>Load all three</button>
+      <p class="muted" role="status" id="tripleStatus"></p>
+    </section>
+    <section class="card">
       <h2>Memory</h2>
       <div id="mem"><span class="muted">Loading…</span></div>
+    </section>
+    <section class="card" id="diagnostics">
+      <h2>Diagnostics</h2>
+      <button id="diagRefresh">Refresh events</button>
+      <button id="diagSave" disabled>Save report</button>
+      <label><input type="checkbox" id="diagErrors"> Errors only</label>
+      <p class="muted" id="diagInfo" role="status">Current server run and browser tab</p>
+      <pre style="max-height:22rem;overflow:auto;white-space:pre-wrap" id="diagText"></pre>
     </section>
     <section class="card" id="logBox" hidden>
       <h2 id="logTitle">Logs</h2>
@@ -84,6 +98,7 @@
     </section>
   </div>
 </main>
+<script src="static/diagnostics.js"></script>
 <script src="static/panel.js"></script>
 </body>
 </html>

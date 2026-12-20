@@ -19,7 +19,7 @@ class EngineConfig:
     backend: Backend = "unsloth"
     command: str | list[str] = "unsloth"  # path to unsloth(.exe) or llama-server(.exe)
     host: str = "127.0.0.1"
-    port: int = 8888  # first model's API port; a second model gets 8889, and so on
+    port: int = 8888  # first model's API port; then 8889 and 8890, and so on
     api_key: str = ""  # empty: picked up from the engine's startup output, if it prints one
     extra_args: list[str] = field(default_factory=lambda: ["--disable-tools"])
     startup_timeout_s: float = 1800.0
@@ -84,10 +84,10 @@ class McpConfig:
     max_request_mb: int = 64
     autoload_on_start: bool = False
     panel_style: str = "smolagent"  # control panel default; each browser can pick its own
-    max_models: int = 2  # models loaded at once; each gets its own port from [engine] port up
+    max_models: int = 3  # models loaded at once; each gets its own port from [engine] port up
     # status-light colour per GPU (nvidia-smi index): dim while a model loads there, lit when ready
     notifications: bool = True  # tray toasts when a model loads, is ready, fails or unloads
-    gpu_colors: dict = field(default_factory=lambda: {"1": "#22D3EE", "2": "#A78BFA"})
+    gpu_colors: dict = field(default_factory=lambda: {"0": "#22D3EE", "1": "#A78BFA", "2": "#F87171"})
 
 
 @dataclass
