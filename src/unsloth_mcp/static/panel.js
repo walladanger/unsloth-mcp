@@ -102,7 +102,7 @@ function render(s) {
   // top status pill
   const live = st.instances.filter((i) => i.state !== "stopped");
   const dot = $("statusDot");
-  if (!live.length) { clearLight(dot, "dot"); $("statusText").textContent = "No model loaded"; }
+  if (!live.length) { clearLight(dot, "dot"); $("statusText").textContent = "No MCP-managed model"; }
   else {
     const busy = live.some((i) => i.state === "starting");
     const bad = live.some((i) => i.state === "failed");
@@ -130,7 +130,12 @@ function render(s) {
   // loaded models
   const inst = $("instances");
   inst.replaceChildren();
-  if (!live.length) inst.append(el("span", "muted", "No model loaded."));
+  if (!live.length) inst.append(el("span", "muted", "No models managed by this MCP server. Models in Unsloth Studio or other apps are not listed here."));
+  const occupied = (st.gpus || []).filter(g => g.used_mib >= 4096);
+  if (occupied.length) {
+    const detail = occupied.map(g => `GPU ${g.index}: ${(g.used_mib / 1024).toFixed(1)} GB in use`).join("; ");
+    inst.append(el("p", "tag warn", `GPU memory in use: ${detail}. This may include models or other apps. Check those apps before loading another model; the MCP cannot identify or unload them from memory usage alone.`));
+  }
   for (const i of live) {
     const d = el("div", "inst");
     const head = el("div", "head");
@@ -171,11 +176,13 @@ function render(s) {
   const pr = $("presets");
   pr.replaceChildren();
   pr.append(el("p", "why muted", p.auto_reason));
+  if (p.presets.some(x => !x.min_free_vram_gb && !x.min_free_ram_gb))
+    pr.append(el("p", "tag warn", "Some preset memory thresholds are zero. Their fit labels do not verify the selected model will fit."));
   for (const x of p.presets) {
     const d = el("div", "preset" + (x.name === p.auto_would_pick ? " pick" : ""));
     const head = el("div", "head");
     head.append(el("h3", "", x.name),
-                el("span", `tag ${x.fits_now ? "ok" : "bad"}`, x.fits_now ? "fits now" : "too big now"));
+                el("span", `tag ${x.fits_now ? "ok" : "bad"}`, (!x.min_free_vram_gb && !x.min_free_ram_gb) ? "not verified" : (x.fits_now ? "threshold met" : "below threshold")));
     d.append(head, el("p", "", x.description),
              el("p", "muted small", `Needs ${x.min_free_vram_gb} GB VRAM and ${x.min_free_ram_gb} GB RAM free.`));
     pr.append(d);
