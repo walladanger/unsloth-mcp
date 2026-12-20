@@ -52,6 +52,27 @@ also add more presets; "auto" checks them in file order. You can force one with
 `load_model(preset="full")` or from the panel, and any setting passed explicitly, such as
 `context_length`, overrides the preset.
 
+### Measuring the thresholds on your PC
+
+Close the MCP server and Unsloth Studio first, so nothing else holds the GPUs, then run:
+
+```powershell
+unsloth-mcp measure
+```
+
+It lists the GPUs, free VRAM and RAM, and every GGUF it finds in your model folders (and in
+`D:\Models` and `D:\Unsloth`). Then it loads the model once with each preset, records how much
+VRAM and RAM the load really took, times one short reply, and unloads. At the end it prints
+suggested `min_free_vram_gb` and `min_free_ram_gb` values (what the load used plus 1 GB of
+VRAM and 2 GB of RAM of headroom) and saves a JSON report in `~/.unsloth-mcp/`.
+
+- `unsloth-mcp measure --preset full` tests one preset.
+- `unsloth-mcp measure --scan-only` only lists GPUs, memory and model folders.
+- It never downloads a model: if the model is not in a configured folder, it skips the load test.
+
+If a preset loads but its speed is far below the others, Windows may have spilled VRAM into
+shared system memory. Treat that preset as not fitting.
+
 ## Tools
 
 | Tool | What it does |
