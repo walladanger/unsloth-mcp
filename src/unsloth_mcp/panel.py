@@ -90,6 +90,7 @@ def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
                 "connections": await ctl.connection_info(),
                 "defaults": {"model": ctl.cfg.defaults.model, "gpus": ctl.cfg.defaults.gpus,
                              "preset": ctl.cfg.defaults.preset},
+                "gpu_colors": ctl.cfg.mcp.gpu_colors,
             })
         except Exception as exc:  # noqa: BLE001  shown in the panel
             return _err(exc, 500)

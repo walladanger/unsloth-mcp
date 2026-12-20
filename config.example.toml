@@ -61,3 +61,9 @@ panel_style = "smolagent"        # control panel look: smolagent, smolagent-ligh
                                  # revline-garage, revline-telemetry, revline-studio-day, revline-studio-night,
                                  # unsloth, unsloth-light, unsloth-dark (also switches the tray icon)
 max_models = 2                   # models loaded at the same time (one big, or two smaller)
+# Status-light colour for each GPU, by nvidia-smi number (run nvidia-smi -L to see them).
+# The tray icon and the panel show a GPU's colour dimmed while a model loads on it, then
+# bright with a faint glow once it is ready. A model on both GPUs shows both, as halves.
+# GPUs not listed (the RTX 4070) keep the plain look. Failed stays red, nothing loaded grey.
+gpu_colors = { "1" = "#22D3EE", "2" = "#A78BFA" }
+notifications = true             # tray toasts: loading, ready, failed, unloaded, server down
