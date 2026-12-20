@@ -98,6 +98,25 @@ The MCP endpoint is then `http://127.0.0.1:8765/mcp`, and the control panel is a
 app connects to it, so they all share the one loaded model instead of each starting its own.
 Close Unsloth Studio's own server first, or give the two different ports.
 
+## Start with Windows (tray icon)
+
+```powershell
+.venv\Scripts\pip install ".[tray]"
+.\scripts\install-startup.ps1          # start at sign-in, and start it now
+.\scripts\install-startup.ps1 -Load    # ...and load the default model at sign-in
+.\scripts\install-startup.ps1 -Remove  # stop starting at sign-in
+```
+
+This runs `unsloth-mcp-tray`, which starts the server without a console window and puts an
+icon in the notification area. The icon is green when a model is ready, amber while one loads,
+grey when nothing is loaded and red if a load failed or the server is down; hover for which
+model is loaded. Its menu opens the control panel, loads the model (with the default preset or
+a named one), unloads everything, and opens the server log (`~/.unsloth-mcp/server.log`).
+**Quit** unloads every model before stopping the server, so nothing is left holding VRAM. If a
+server is already running, the tray uses it and leaves it running when you quit.
+
+To run it in a console instead, double-click `scripts\start-unsloth-mcp.cmd`.
+
 ## Connecting MCP clients
 
 - **Claude Code:** `claude mcp add --transport http unsloth http://127.0.0.1:8765/mcp`
