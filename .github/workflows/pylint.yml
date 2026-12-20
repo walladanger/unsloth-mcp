@@ -1,23 +1,41 @@
 name: Pylint
 
-on: [push]
+# Push events are not allowed to start workflows on this account, so a
+# push-triggered run fails at startup with "Event 'push' is not allowed to
+# trigger Actions workflows". Run on pull requests and by hand instead, the
+# same way manual-checks.yml does.
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  build:
+  pylint:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
+      fail-fast: false
       matrix:
-        python-version: ["3.8", "3.9", "3.10"]
+        # pyproject.toml requires Python >= 3.11, so older versions can't install the package.
+        python-version: ["3.11", "3.12", "3.13"]
     steps:
-    - uses: actions/checkout@v4
-    - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v3
-      with:
-        python-version: ${{ matrix.python-version }}
-    - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install pylint
-    - name: Analysing the code with pylint
-      run: |
-        pylint $(git ls-files '*.py')
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install the project and pinned Pylint
+        run: |
+          python -m pip install "pip>=26.2" "setuptools>=84.1.0"
+          python -m pip install ".[test,tray]" "pylint==4.2.0"
+      - name: Fail on Pylint errors in the package, tests and scripts
+        run: pylint --errors-only $(git ls-files 'src/*.py' 'tests/*.py' 'scripts/*.py')
+      - name: Report full Pylint findings without blocking
+        if: ${{ !cancelled() }}
+        run: pylint --exit-zero $(git ls-files '*.py')
