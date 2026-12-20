@@ -32,9 +32,9 @@ def fake_engine_alloc_mib() -> int:
 def run_fake_smi(used_file: Path, args, **kwargs):
     used = int(used_file.read_text()) + fake_engine_alloc_mib()
     output = (
-        "0, NVIDIA GeForce RTX 4070, 900, 12282, 3\n"
-        f"1, NVIDIA GeForce RTX 3090, {used}, 24576, 0\n"
-        f"2, NVIDIA GeForce RTX 3090, {used}, 24576, 0\n"
+        "0, NVIDIA GeForce RTX 4070, 900, 12282, 3, GPU-C, 07:00\n"
+        f"1, NVIDIA GeForce RTX 3090, {used}, 24576, 0, GPU-A, 01:00\n"
+        f"2, NVIDIA GeForce RTX 3090, {used}, 24576, 0, GPU-B, 03:00\n"
     )
     return subprocess.CompletedProcess(args, 0, stdout=output, stderr="")
 

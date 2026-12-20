@@ -83,6 +83,16 @@ def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
         except Exception as exc:  # noqa: BLE001  shown in the panel
             return _err(exc, 500)
 
+    @mcp.custom_route("/api/triple", methods=["POST"], include_in_schema=False)
+    async def triple(request: Request) -> Response:
+        if not _same_origin(request):
+            return _err(PermissionError("Cross-site request refused."), 403)
+        try:
+            body = await _json_body(request)
+            return JSONResponse(await ctl.triple(body["assignments"], body.get("preview") is not False))
+        except Exception as exc:
+            return _err(exc)
+
     @mcp.custom_route("/api/load", methods=["POST"], include_in_schema=False)
     async def load(request: Request) -> Response:
         if not _same_origin(request):

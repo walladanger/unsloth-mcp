@@ -57,7 +57,9 @@ def summary(state: dict[str, Any] | None) -> str:
         if i.get("state") in (None, "stopped"):
             continue
         model = (i.get("served_models") or [None])[0] or "loading"
-        lines.append(f"{i['instance']}: {i['state']} ({model})")
+        indices = i.get("gpu_indices") or []
+        tag = " GPU " + "+".join(map(str, indices)) if indices else ""
+        lines.append(f"{i['instance']}: {i['state']} ({model}){tag}")
     return "unsloth-mcp\n" + ("\n".join(lines) if lines else "no model loaded")
 
 

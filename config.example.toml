@@ -59,4 +59,4 @@ max_request_mb = 64
 autoload_on_start = false        # true: load the default model when the MCP server starts
 panel_style = "smolagent"        # control panel look: smolagent, smolagent-light, smolagent-dark,
                                  # revline-garage, revline-telemetry, revline-studio-day, revline-studio-night
-max_models = 2                   # models loaded at the same time (one big, or two smaller)
+max_models = 3                   # models loaded at the same time (one big, or two smaller)

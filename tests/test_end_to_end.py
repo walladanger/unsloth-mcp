@@ -61,6 +61,7 @@ preset = "auto"
 [models]
 dirs = [{q(str(models))}]
 [mcp]
+max_models = 2
 port = {mport}
 panel_style = "revline-telemetry"
 [presets.full]
