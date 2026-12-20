@@ -128,6 +128,8 @@ def test_full_flow(server):
             async with ClientSession(r, w) as s:
                 await s.initialize()
                 tools = {t.name for t in (await s.list_tools()).tools}
+                report = await call(s, "get_diagnostics", limit=50)
+                assert any(e["event"] == "lifespan.ready" for e in report["events"])
                 assert {"server_status", "list_local_models", "load_model", "unload_model",
                         "chat", "complete", "get_logs", "connection_info"} <= tools
 
@@ -279,6 +281,11 @@ def test_control_panel(server):
     _url, _eport, _used, mport = server
     base = f"http://127.0.0.1:{mport}"
     page = httpx.get(base + "/")
+    assert "diagnostics.js" in page.text
+    report = httpx.get(base + "/api/diagnostics")
+    assert report.headers["cache-control"] == "no-store"
+    assert report.json()["events"][-1]["event"] == "panel.open"
+    assert httpx.get(base + "/api/diagnostics", headers={"Origin": "https://example.org"}).status_code == 403
     assert page.status_code == 200 and "Unsloth control panel" in page.text
     assert 'data-style="revline-telemetry"' in page.text  # [mcp] panel_style
     css = httpx.get(base + "/static/panel.css")

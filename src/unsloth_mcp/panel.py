@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
+from . import diagnostics as diag
 from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
@@ -44,6 +45,7 @@ async def _json_body(request: Request) -> dict[str, Any]:
 
 
 def _err(exc: Exception, code: int = 400) -> JSONResponse:
+    diag.event("panel.failure", error=exc, status=code)
     return JSONResponse({"error": str(exc) or exc.__class__.__name__}, status_code=code)
 
 
@@ -58,6 +60,7 @@ def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
 
     @mcp.custom_route("/", methods=["GET"], include_in_schema=False)
     async def index(_request: Request) -> Response:
+        diag.event("panel.open")
         return HTMLResponse(page)
 
     @mcp.custom_route("/static/{path:path}", methods=["GET"], include_in_schema=False)
@@ -68,6 +71,13 @@ def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
             return Response("Not found", status_code=404)
         return FileResponse(target, media_type=_TYPES[target.suffix],
                             headers={"Cache-Control": "no-cache"})
+
+    @mcp.custom_route("/api/diagnostics", methods=["GET"], include_in_schema=False)
+    async def diagnostics(request: Request) -> Response:
+        if (not _same_origin(request) or request.url.hostname not in _LOCAL_HOSTS
+                or not request.client or request.client.host not in _LOCAL_HOSTS):
+            return Response(status_code=403)
+        return JSONResponse(diag.snapshot(300), headers={"Cache-Control": "no-store"})
 
     @mcp.custom_route("/api/state", methods=["GET"], include_in_schema=False)
     async def state(_request: Request) -> Response:
@@ -89,6 +99,7 @@ def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
             return _err(PermissionError("Cross-site request refused."), 403)
         try:
             body = await _json_body(request)
+            diag.event("panel.profile")
             return JSONResponse(await ctl.triple(body["assignments"], body.get("preview") is not False))
         except Exception as exc:
             return _err(exc)
@@ -103,6 +114,7 @@ def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
             if unknown:
                 raise ValueError(f"Unknown field(s): {sorted(unknown)}")
             body.setdefault("wait_seconds", 0)
+            diag.event("panel.load")
             return JSONResponse(await ctl.load(**body))
         except Exception as exc:  # noqa: BLE001
             return _err(exc)
@@ -113,6 +125,7 @@ def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
             return _err(PermissionError("Cross-site request refused."), 403)
         try:
             body = await _json_body(request)
+            diag.event("panel.unload")
             return JSONResponse(await ctl.unload(body.get("instance")))
         except Exception as exc:  # noqa: BLE001
             return _err(exc)

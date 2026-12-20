@@ -200,8 +200,16 @@ function render(s) {
 }
 
 async function refresh() {
-  try { render(await api("/api/state")); }
-  catch (e) { $("statusDot").className = "dot bad"; $("statusText").textContent = "Server not answering"; }
+  try {
+    const state = await api("/api/state");
+    window.panelHealth("state.received");
+    render(state);
+    window.panelHealth("render.ready");
+  } catch (e) {
+    window.panelHealth("refresh.failed");
+    $("statusDot").className = "dot bad";
+    $("statusText").textContent = "Refresh failed — see Diagnostics";
+  }
 }
 
 async function showLogs(name) {

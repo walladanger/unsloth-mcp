@@ -14,6 +14,7 @@ import httpx
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
+from . import diagnostics as diag
 from .config import Config
 from .models import resolve_model, scan_model_dirs
 from .presets import choose_preset, fits, free_memory
@@ -36,7 +37,8 @@ def user_errors(fn):
     @functools.wraps(fn)
     async def wrapper(*args, **kwargs):
         try:
-            return await fn(*args, **kwargs)
+            with diag.span("mcp." + fn.__name__, quiet=fn.__name__ in {"server_status", "get_diagnostics"}):
+                return await fn(*args, **kwargs)
         except (RuntimeError, ValueError, TimeoutError, OSError, httpx.HTTPError) as exc:
             raise ToolError(str(exc) or exc.__class__.__name__) from exc
 
@@ -229,6 +231,7 @@ class Controller:
                         raise RuntimeError(f"{item['instance']} failed readiness. Check logs.")
                 return await self.connection_info()
             except BaseException:
+                diag.event("profile.rollback", count=len(started))
                 with anyio.CancelScope(shield=True):
                     for name in reversed(started):
                         worker = self.mgr.find(name)
@@ -274,7 +277,10 @@ class Controller:
             if val is not None and key != "gpus":
                 setattr(opts, key, val)
 
-        cmd = await anyio.to_thread.run_sync(sup.start, opts)
+        with diag.span("engine.spawn"):
+            cmd = await anyio.to_thread.run_sync(sup.start, opts)
+            diag.event("engine.started", port=sup.port, context=opts.context_length,
+                       gpu_count=len(sup.gpu_indices))
         result["command"] = cmd
         if shared := self.mgr.gpu_conflicts(instance, sup.gpu_indices):
             result["warning"] = (f"This model shares GPUs with {shared}. Both may not fit; "
@@ -283,10 +289,13 @@ class Controller:
             try:
                 await anyio.to_thread.run_sync(sup.wait_ready, float(wait_seconds))
             except TimeoutError:
+                diag.event("engine.wait_timeout", port=sup.port)
                 pass  # still loading; reported below
             except RuntimeError as exc:
+                diag.event("engine.failed", error=exc, port=sup.port)
                 result["error"] = str(exc)
         result["status"] = await anyio.to_thread.run_sync(sup.status)
+        diag.event("engine." + result["status"]["state"], port=sup.port)
         return result
 
     async def unload(self, instance: str | None = None) -> dict[str, Any]:
@@ -322,12 +331,15 @@ def build_server(cfg: Config) -> tuple[MCPServer, Controller]:
 
     @asynccontextmanager
     async def lifespan(_server: MCPServer):
+        diag.event("lifespan.start")
         if cfg.mcp.autoload_on_start:
             await ctl.load(wait_seconds=0)
         try:
+            diag.event("lifespan.ready")
             yield {}
         finally:
-            await anyio.to_thread.run_sync(ctl.mgr.stop_all)
+            with diag.span("shutdown.workers"):
+                await anyio.to_thread.run_sync(ctl.mgr.stop_all)
 
     mcp = MCPServer(name="unsloth", instructions=INSTRUCTIONS, lifespan=lifespan)
 
@@ -336,6 +348,12 @@ def build_server(cfg: Config) -> tuple[MCPServer, Controller]:
     async def three_gpu_profile(assignments: list[dict[str, Any]], preview: bool = True) -> dict:
         """Plan or apply three rows with uuid, model (local path), context (tokens). Preview first."""
         return await ctl.triple(assignments, preview)
+
+    @mcp.tool()
+    @user_errors
+    async def get_diagnostics(limit: int = 100) -> dict[str, Any]:
+        """Read bounded, metadata-only events from this controller run."""
+        return diag.snapshot(limit)
 
     @mcp.tool()
     @user_errors

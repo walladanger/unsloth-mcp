@@ -10,7 +10,9 @@ import argparse
 import sys
 
 from .config import load_config
-from .server import build_server
+from . import diagnostics as diag
+
+COMPONENT = "server"
 
 
 def measure_main(argv: list[str]) -> int:
@@ -30,12 +32,17 @@ def measure_main(argv: list[str]) -> int:
     ap.add_argument("--scan-only", action="store_true",
                     help="Only list GPUs, free memory and model folders; load nothing")
     args = ap.parse_args(argv)
-    cfg = load_config(args.config)
+    with diag.span("config"):
+        cfg = load_config(args.config)
     return run_measure(cfg, presets=args.presets, model=args.model, max_tokens=args.max_tokens,
                        report_dir=args.report_dir, scan_only=args.scan_only)
 
 
 def main(argv: list[str] | None = None) -> int:
+    return diag.launch(COMPONENT, _main, argv)
+
+
+def _main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["measure"]:
         return measure_main(argv[1:])
@@ -47,13 +54,19 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--port", type=int, help="Override [mcp] port")
     args = ap.parse_args(argv)
 
-    cfg = load_config(args.config)
+    with diag.span("config"):
+        cfg = load_config(args.config)
     if args.host:
         cfg.mcp.host = args.host
     if args.port:
         cfg.mcp.port = args.port
 
-    mcp, _sup = build_server(cfg)
+    with diag.span("server.import"):
+        from .server import build_server
+    with diag.span("server.build"):
+        mcp, _sup = build_server(cfg)
+    diag.event("stdio.start" if args.stdio else "http.bind", port=cfg.mcp.port,
+               max_models=cfg.mcp.max_models, autoload=cfg.mcp.autoload_on_start)
     if args.stdio:
         mcp.run("stdio")
     else:
