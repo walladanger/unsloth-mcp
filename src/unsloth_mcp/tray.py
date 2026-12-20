@@ -24,6 +24,7 @@ from typing import Any
 import httpx
 import psutil
 
+from .brand import brand_file
 from .config import Config, load_config
 
 COLOURS = {  # icon colour per overall state
@@ -172,11 +173,19 @@ class TrayController:
             webbrowser.open(self.log_path.as_uri())
 
 
-def _icon_image(colour: tuple[int, int, int]):
+def _icon_image(colour: tuple[int, int, int], unsloth: bool = False):
+    """The tray icon: a status dot, or Unsloth's sticker with a status badge."""
     from PIL import Image, ImageDraw
 
     img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
+    sticker_path = brand_file("sticker-96.png") if unsloth else None
+    if sticker_path is not None:  # fetched with `unsloth-mcp get-unsloth-logo`
+        sticker = Image.open(sticker_path).convert("RGBA").resize((60, 60), Image.LANCZOS)
+        img.alpha_composite(sticker, (0, 0))
+        d.ellipse((34, 34, 63, 63), fill=(24, 24, 24, 255))  # dark ring keeps the badge visible
+        d.ellipse((38, 38, 59, 59), fill=colour + (255,))
+        return img
     d.rounded_rectangle((4, 4, 60, 60), radius=14, fill=(24, 24, 27, 255))
     d.ellipse((18, 18, 46, 46), fill=colour + (255,))
     return img
@@ -206,7 +215,8 @@ def build_menu(pystray, ctl: TrayController):
 def run_tray(ctl: TrayController, poll_s: float = 10.0) -> None:
     import pystray
 
-    icon = pystray.Icon("unsloth-mcp", _icon_image(COLOURS["idle"]), "unsloth-mcp",
+    unsloth = ctl.cfg.mcp.panel_style.startswith("unsloth")
+    icon = pystray.Icon("unsloth-mcp", _icon_image(COLOURS["idle"], unsloth), "unsloth-mcp",
                         build_menu(pystray, ctl))
     stop = threading.Event()
 
@@ -216,7 +226,7 @@ def run_tray(ctl: TrayController, poll_s: float = 10.0) -> None:
             st = ctl.state()
             key = overall_state(st)
             if key != last:
-                icon.icon = _icon_image(COLOURS[key])
+                icon.icon = _icon_image(COLOURS[key], unsloth)
                 last = key
             icon.title = summary(st)[:127]  # Windows tooltips are limited to 128 chars
             stop.wait(poll_s)

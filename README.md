@@ -29,9 +29,14 @@ waits until the model answers, and stops the whole process tree to unload.
   remembers its choice. The styles come from your own design systems. SmolAgent is the
   default, and it follows your system's light or dark setting, or you can pin it to light or
   dark. The Revline styles are Garage, Telemetry, Studio Day and Studio Night, with colours
-  taken from Revline's `RevTokens` presets. `[mcp] panel_style` in `config.toml` sets the
-  default. The fonts (Barlow, JetBrains Mono, DM Sans; SIL OFL) are bundled, so the panel
-  works offline.
+  taken from Revline's `RevTokens` presets. The Unsloth styles (follows system, Light, Dark)
+  use Unsloth Studio's green, greys and 12px corners, with Inter for text. Unsloth's logo is
+  their trademark, so it isn't shipped here: run `unsloth-mcp get-unsloth-logo` once to download
+  it from Unsloth's GitHub into `~/.unsloth-mcp/brand/unsloth/`. The Unsloth styles then show it
+  in the header and as the tab icon, and with `panel_style` set to an Unsloth style the tray icon
+  becomes Unsloth's sticker with a status badge. Without it they show a text label instead.
+  `[mcp] panel_style` in `config.toml` sets the default. The fonts (Barlow, JetBrains Mono,
+  DM Sans, Inter; SIL OFL) are bundled, so the panel works offline.
 - **`config.toml`** (`%USERPROFILE%\.unsloth-mcp\config.toml`): your defaults and the presets.
   Edit it in a text editor and restart `unsloth-mcp`.
 - **MCP tools:** any connected app (Claude Code, Codex and so on) can do everything the

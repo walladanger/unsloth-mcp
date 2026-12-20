@@ -1,6 +1,7 @@
 """Run the real MCP server over HTTP against the fake engine, using the MCP client."""
 
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -80,9 +81,13 @@ n_cpu_moe = 4
     used.write_text("10")
     server_log = tmp_path / "server.log"
     with server_log.open("wb") as log:
+        brand = tmp_path / "brand"  # stands in for a fetched Unsloth logo
+        brand.mkdir()
+        (brand / "sticker-96.png").write_bytes(b"\x89PNG fake")
+        env = dict(os.environ, UNSLOTH_MCP_BRAND_DIR=str(brand))
         proc = subprocess.Popen([sys.executable, str(FAKE_MCP), str(used),
                                  "--config", str(cfg)],
-                                stdout=log, stderr=subprocess.STDOUT)
+                                stdout=log, stderr=subprocess.STDOUT, env=env)
         try:
             deadline = time.monotonic() + 20
             while proc.poll() is None and time.monotonic() < deadline:
@@ -285,6 +290,11 @@ def test_control_panel(server):
     assert httpx.get(base + "/static/panel.js").status_code == 200
     font = httpx.get(base + "/static/fonts/barlow-latin-400-normal.woff2")
     assert font.status_code == 200 and font.headers["content-type"] == "font/woff2"
+    logo = httpx.get(base + "/brand/unsloth/sticker-96.png")
+    assert logo.status_code == 200 and logo.headers["content-type"] == "image/png"
+    assert httpx.get(base + "/brand/unsloth/logo-white-text.png").status_code == 404  # not fetched
+    assert httpx.get(base + "/brand/unsloth/..%2f..%2fserver.py").status_code == 404
+    assert 'value="unsloth-dark"' in page.text and "brand/unsloth/logo-white-text.png" in page.text
     assert httpx.get(base + "/static/../server.py").status_code == 404
     assert httpx.get(base + "/static/%2e%2e/server.py").status_code == 404
     assert httpx.get(base + "/static/fonts/../../config.py").status_code == 404

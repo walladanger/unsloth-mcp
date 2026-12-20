@@ -98,7 +98,8 @@ def test_load_error_is_raised(ctl: TrayController):
         ctl.load("nope")
 
 
-def test_states_and_icon():
+def test_states_and_icon(tmp_path, monkeypatch):
+    monkeypatch.setenv("UNSLOTH_MCP_BRAND_DIR", str(tmp_path / "none"))
     assert overall_state(None) == "failed"
     mk = lambda *s: {"status": {"instances": [{"instance": "main", "state": x} for x in s]}}  # noqa: E731
     assert overall_state(mk()) == "idle"
@@ -109,6 +110,8 @@ def test_states_and_icon():
     pytest.importorskip("PIL")
     from unsloth_mcp.tray import _icon_image
     assert _icon_image(COLOURS["ready"]).size == (64, 64)
+    plain = _icon_image(COLOURS["failed"], unsloth=True)  # logo not fetched: plain icon
+    assert plain.getpixel((32, 32))[:3] == COLOURS["failed"]
 
 
 def test_menu_builds(ctl: TrayController):

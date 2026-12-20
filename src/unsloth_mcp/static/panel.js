@@ -12,8 +12,22 @@ let firstLoad = true;
 // ---- style picker --------------------------------------------------------------
 const pick = $("stylePick");
 pick.value = document.documentElement.dataset.style || "smolagent";
+function setFavicon(style) {
+  // The Unsloth styles use Unsloth's sticker as the tab icon; the others keep the browser default.
+  let link = document.querySelector("link[rel=icon]");
+  if (style.startsWith("unsloth")) {
+    if (!link) { link = document.createElement("link"); link.rel = "icon"; document.head.append(link); }
+    link.href = "brand/unsloth/sticker-96.png";
+  } else if (link) link.remove();
+}
+setFavicon(pick.value);
+// Unsloth's logo is only there if it was fetched with `unsloth-mcp get-unsloth-logo`.
+fetch("brand/unsloth/sticker-96.png", { method: "HEAD" })
+  .then(r => { if (r.ok) document.documentElement.classList.add("has-unsloth-logo"); })
+  .catch(() => {});
 pick.onchange = () => {
   document.documentElement.dataset.style = pick.value;
+  setFavicon(pick.value);
   try { localStorage.setItem("unsloth-panel-style", pick.value); } catch (e) {}
 };
 

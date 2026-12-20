@@ -1,4 +1,8 @@
-"""Command line entry point: `unsloth-mcp [--config PATH] [--stdio]`."""
+"""Command line entry point.
+
+  unsloth-mcp [--config PATH] [--stdio]     run the MCP server and control panel
+  unsloth-mcp get-unsloth-logo              download Unsloth's logo for the Unsloth styles
+"""
 
 from __future__ import annotations
 
@@ -9,7 +13,24 @@ from .config import load_config
 from .server import build_server
 
 
+def get_logo_main() -> int:
+    from .brand import brand_dir, fetch
+
+    try:
+        for path in fetch():
+            print(f"saved {path}")
+    except Exception as exc:  # noqa: BLE001
+        print(f"Could not download the Unsloth logo: {exc}", file=sys.stderr)
+        return 1
+    print(f"Unsloth's logo is in {brand_dir()} for the Unsloth panel styles and tray icon. "
+          "It is Unsloth's trademark: keep it on this PC.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["get-unsloth-logo"]:
+        return get_logo_main()
     ap = argparse.ArgumentParser(prog="unsloth-mcp", description=__doc__)
     ap.add_argument("--config", help="Path to config.toml (default ~/.unsloth-mcp/config.toml)")
     ap.add_argument("--stdio", action="store_true",

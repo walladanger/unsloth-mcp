@@ -58,5 +58,6 @@ port = 8765                      # MCP endpoint: http://127.0.0.1:8765/mcp
 max_request_mb = 64
 autoload_on_start = false        # true: load the default model when the MCP server starts
 panel_style = "smolagent"        # control panel look: smolagent, smolagent-light, smolagent-dark,
-                                 # revline-garage, revline-telemetry, revline-studio-day, revline-studio-night
+                                 # revline-garage, revline-telemetry, revline-studio-day, revline-studio-night,
+                                 # unsloth, unsloth-light, unsloth-dark (also switches the tray icon)
 max_models = 2                   # models loaded at the same time (one big, or two smaller)
