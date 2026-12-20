@@ -1,0 +1,12 @@
+# Codex profile for the local model. Copy to %USERPROFILE%\.codex\unsloth.config.toml and run
+#   codex --profile unsloth
+# (or use codex-local.ps1, which needs no file). Set "model" to the id that
+# connection_info or http://127.0.0.1:8888/v1/models shows.
+model_provider = "unsloth"
+model = "Qwen4-35B-A3B-UD-Q8_K_XL.gguf"
+
+[model_providers.unsloth]
+name = "Unsloth (local)"
+base_url = "http://127.0.0.1:8888/v1"
+env_key = "UNSLOTH_API_KEY"
+wire_api = "responses"

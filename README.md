@@ -140,6 +140,9 @@ To run it in a console instead, double-click `scripts\start-unsloth-mcp.cmd`.
 
 ## Connecting MCP clients
 
+Ready-made files for each app, including launchers that run Claude Code or Codex on the local
+model in one window only, are in [examples/clients](examples/clients/README.md).
+
 - **Claude Code:** `claude mcp add --transport http unsloth http://127.0.0.1:8765/mcp`
 - **Codex** (`~/.codex/config.toml`):
   ```toml
@@ -225,4 +228,4 @@ pytest
 The tests run the real MCP server over HTTP against `tests/fake_engine.py`, a stand-in for
 `unsloth run`.
 
-See [shared Codex and OpenCode client setup](examples/clients/README.md) for copyable configs and the private Android connection pattern.
+See [connecting your apps](examples/clients/README.md) for ready-made configs (Claude Code, Claude Desktop, Codex, OpenCode, Microsoft UFO, Atomic Agents) and the private Android connection pattern.

@@ -1,0 +1,10 @@
+# Merge into UFO's config/ufo/mcp.yaml. Gives UFO's HostAgent the unsloth-mcp tools
+# (server_status, load_model, unload_model, chat, ...).
+HostAgent:
+  default:
+    action:
+      - namespace: UnslothControl
+        type: http
+        host: "127.0.0.1"
+        port: 8765
+        path: "/mcp"
