@@ -1,6 +1,7 @@
 """Command line entry point.
 
   unsloth-mcp [--config PATH] [--stdio]     run the MCP server and control panel
+  unsloth-mcp measure [--preset NAME ...]   load each preset once and report memory and speed
   unsloth-mcp get-unsloth-logo              download Unsloth's logo for the Unsloth styles
 """
 
@@ -11,6 +12,28 @@ import sys
 
 from .config import load_config
 from .server import build_server
+
+
+def measure_main(argv: list[str]) -> int:
+    from .measure import run_measure
+
+    ap = argparse.ArgumentParser(
+        prog="unsloth-mcp measure",
+        description="Load the model once with each preset, record the VRAM, RAM and speed it "
+                    "really uses, and suggest preset thresholds. Close the MCP server and "
+                    "Unsloth Studio first, so nothing else holds the GPUs.")
+    ap.add_argument("--config", help="Path to config.toml (default ~/.unsloth-mcp/config.toml)")
+    ap.add_argument("--preset", action="append", dest="presets",
+                    help="Preset to test (repeat for more). Default: every preset, in order.")
+    ap.add_argument("--model", help="Model name or path (default: [defaults] model)")
+    ap.add_argument("--max-tokens", type=int, default=256, help="Length of the timed reply")
+    ap.add_argument("--report-dir", help="Where to save the JSON report (default ~/.unsloth-mcp)")
+    ap.add_argument("--scan-only", action="store_true",
+                    help="Only list GPUs, free memory and model folders; load nothing")
+    args = ap.parse_args(argv)
+    cfg = load_config(args.config)
+    return run_measure(cfg, presets=args.presets, model=args.model, max_tokens=args.max_tokens,
+                       report_dir=args.report_dir, scan_only=args.scan_only)
 
 
 def get_logo_main() -> int:
@@ -29,6 +52,8 @@ def get_logo_main() -> int:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["measure"]:
+        return measure_main(argv[1:])
     if argv[:1] == ["get-unsloth-logo"]:
         return get_logo_main()
     ap = argparse.ArgumentParser(prog="unsloth-mcp", description=__doc__)
