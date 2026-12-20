@@ -29,9 +29,25 @@ waits until the model answers, and stops the whole process tree to unload.
   remembers its choice. The styles come from your own design systems. SmolAgent is the
   default, and it follows your system's light or dark setting, or you can pin it to light or
   dark. The Revline styles are Garage, Telemetry, Studio Day and Studio Night, with colours
-  taken from Revline's `RevTokens` presets. `[mcp] panel_style` in `config.toml` sets the
-  default. The fonts (Barlow, JetBrains Mono, DM Sans; SIL OFL) are bundled, so the panel
-  works offline.
+  taken from Revline's `RevTokens` presets. The Unsloth styles (follows system, Light, Dark)
+  use Unsloth Studio's green, greys and 12px corners, with Inter for text. Unsloth's logo is
+  their trademark, so it isn't shipped here: run `unsloth-mcp get-unsloth-logo` once to download
+  it from Unsloth's GitHub into `~/.unsloth-mcp/brand/unsloth/`. The Unsloth styles then show it
+  in the header and as the tab icon, and with `panel_style` set to an Unsloth style the tray icon
+  becomes Unsloth's sticker with a status badge. Without it they show a text label instead.
+  `[mcp] panel_style` in `config.toml` sets the default. The fonts (Barlow, JetBrains Mono,
+  DM Sans, Inter; SIL OFL) are bundled, so the panel works offline.
+- **GPU status lights:** each GPU has its own colour (`[mcp] gpu_colors`, cyan for GPU 1 and
+  violet for GPU 2 by default). While a model loads, the tray icon and the panel's status dots
+  show that GPU's colour dimmed; once the model answers, the colour brightens with a faint glow,
+  like a light switching on. A model spread over both GPUs shows both colours as halves, and
+  the panel's memory bars use each GPU's colour too. Failed is still red and idle grey.
+- **Tray popup and toasts:** left-click the tray icon for a small status window by the clock:
+  one row per GPU in the PC with its light, what is loaded on it and its VRAM, then free VRAM
+  and RAM, and Load, Unload all and Control panel buttons. GPUs with no colour (the RTX 4070)
+  are listed as not used. The tray also shows a Windows notification when a model starts
+  loading, is ready, fails or is unloaded, and when the server stops or comes back
+  (`[mcp] notifications = false` turns them off).
 - **`config.toml`** (`%USERPROFILE%\.unsloth-mcp\config.toml`): your defaults and the presets.
   Edit it in a text editor and restart `unsloth-mcp`.
 - **MCP tools:** any connected app (Claude Code, Codex and so on) can do everything the

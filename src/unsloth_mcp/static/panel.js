@@ -8,12 +8,58 @@ const el = (tag, cls, text) => {
 const STATE_TAG = { ready: "ok", starting: "warn", failed: "bad", external: "acc", stopped: "" };
 const fmtCtx = (n) => (n >= 1024 ? `${Math.round(n / 1024)}K` : String(n));
 let firstLoad = true;
+let gpuColors = {};
+
+// ---- GPU status lights: each GPU has its own colour, dim while loading, lit when ready ----
+function gpusOf(i) {
+  const idx = (i.gpu_indices || []).map(String);
+  return idx.length ? idx : Object.keys(gpuColors).sort((a, b) => a - b);
+}
+function lightFor(instances) {
+  // {colours: [...], lit: bool} for the instances' GPUs, or null when no colour applies
+  const per = {};
+  for (const i of instances) {
+    if (!["starting", "ready", "external"].includes(i.state)) continue;
+    for (const g of gpusOf(i)) per[g] = (per[g] ?? true) && i.state !== "starting";
+  }
+  let keys = Object.keys(per).sort((a, b) => a - b);
+  if (keys.some((g) => gpuColors[g])) keys = keys.filter((g) => gpuColors[g]);
+  if (!keys.length) return null;
+  return { colours: keys.map((g) => ({ c: gpuColors[g] || "#22C55E", lit: per[g] })),
+           lit: keys.every((g) => per[g]) };
+}
+function paintLight(dot, light) {
+  // one colour fills the dot; two GPUs split it into halves, left = first GPU
+  const cs = light.colours.map((x) => x.lit ? x.c : `color-mix(in srgb, ${x.c} 50%, black)`);
+  dot.style.background = cs.length === 1 ? cs[0]
+    : `linear-gradient(90deg, ${cs.map((c, n) => `${c} ${n * 100 / cs.length}% ${(n + 1) * 100 / cs.length}%`).join(", ")})`;
+  dot.style.setProperty("--glow", light.colours.find((x) => x.lit)?.c || "transparent");
+  dot.className = "dot gpu " + (light.lit ? "lit" : light.colours.some((x) => x.lit) ? "part" : "dim");
+}
+function clearLight(dot, cls) {
+  dot.style.background = "";
+  dot.className = cls;
+}
 
 // ---- style picker --------------------------------------------------------------
 const pick = $("stylePick");
 pick.value = document.documentElement.dataset.style || "smolagent";
+function setFavicon(style) {
+  // The Unsloth styles use Unsloth's sticker as the tab icon; the others keep the browser default.
+  let link = document.querySelector("link[rel=icon]");
+  if (style.startsWith("unsloth")) {
+    if (!link) { link = document.createElement("link"); link.rel = "icon"; document.head.append(link); }
+    link.href = "brand/unsloth/sticker-96.png";
+  } else if (link) link.remove();
+}
+setFavicon(pick.value);
+// Unsloth's logo is only there if it was fetched with `unsloth-mcp get-unsloth-logo`.
+fetch("brand/unsloth/sticker-96.png", { method: "HEAD" })
+  .then(r => { if (r.ok) document.documentElement.classList.add("has-unsloth-logo"); })
+  .catch(() => {});
 pick.onchange = () => {
   document.documentElement.dataset.style = pick.value;
+  setFavicon(pick.value);
   try { localStorage.setItem("unsloth-panel-style", pick.value); } catch (e) {}
 };
 
@@ -26,13 +72,14 @@ async function api(path, body) {
   return data;
 }
 
-function meter(label, used, total) {
+function meter(label, used, total, colour) {
   const m = el("div", "meter");
   const row = el("div", "row");
   row.append(el("span", "", label), el("span", "val", `${used.toFixed(1)} / ${total.toFixed(1)} GB`));
   const p = el("div", "prog" + (used / total > 0.92 ? " hot" : ""));
   const fill = el("i");
   fill.style.width = `${Math.min(100, (100 * used) / total)}%`;
+  if (colour) fill.style.background = colour;  // the GPU's own colour; .hot still turns it red
   p.append(fill);
   m.append(row, p);
   return m;
@@ -50,15 +97,18 @@ function copyBtn(text) {
 
 function render(s) {
   const st = s.status;
+  gpuColors = s.gpu_colors || {};
 
   // top status pill
   const live = st.instances.filter((i) => i.state !== "stopped");
   const dot = $("statusDot");
-  if (!live.length) { dot.className = "dot"; $("statusText").textContent = "No model loaded"; }
+  if (!live.length) { clearLight(dot, "dot"); $("statusText").textContent = "No model loaded"; }
   else {
     const busy = live.some((i) => i.state === "starting");
     const bad = live.some((i) => i.state === "failed");
-    dot.className = "dot " + (bad ? "bad" : busy ? "busy" : "ok");
+    const light = bad ? null : lightFor(live);
+    if (light) paintLight(dot, light);
+    else clearLight(dot, "dot " + (bad ? "bad" : busy ? "busy" : "ok"));
     $("statusText").textContent = live.map((i) =>
       `${i.instance} ${i.state}` + (i.load_options ? ` · ${fmtCtx(i.load_options.context_length)}` : "")).join("  |  ");
   }
@@ -67,7 +117,9 @@ function render(s) {
   const mem = $("mem");
   mem.replaceChildren();
   for (const g of st.gpus || []) {
-    mem.append(meter(`GPU ${g.index} · ${g.name.replace(/^NVIDIA (GeForce )?/, "")}`, g.used_mib / 1024, g.total_mib / 1024));
+    mem.append(meter(`GPU ${g.index} · ${g.name.replace(/^NVIDIA (GeForce )?/, "")}`, g.used_mib / 1024,
+                     g.total_mib / 1024, gpuColors[String(g.index)] ||
+                     (Object.keys(gpuColors).length ? "var(--mute)" : undefined)));  // unused card: grey
   }
   if (!st.gpus) mem.append(el("p", "muted", "nvidia-smi not found, so GPU memory is unknown."));
   const free = el("div", "facts");
@@ -82,7 +134,12 @@ function render(s) {
   for (const i of live) {
     const d = el("div", "inst");
     const head = el("div", "head");
-    head.append(el("h3", "", i.instance), el("span", `tag ${STATE_TAG[i.state] || ""}`, i.state));
+    const idot = el("span", "dot");
+    const ilight = i.state === "failed" ? null : lightFor([i]);
+    if (ilight) paintLight(idot, ilight); else if (i.state === "failed") idot.className = "dot bad";
+    const h3 = el("h3", "", "");
+    h3.append(idot, document.createTextNode(i.instance));
+    head.append(h3, el("span", `tag ${STATE_TAG[i.state] || ""}`, i.state));
     d.append(head);
     const o = i.load_options || {};
     d.append(el("div", "name", (o.model || "").split(/[\\/]/).pop()));
@@ -167,7 +224,7 @@ function render(s) {
 
 async function refresh() {
   try { render(await api("/api/state")); }
-  catch (e) { $("statusDot").className = "dot bad"; $("statusText").textContent = "Server not answering"; }
+  catch (e) { clearLight($("statusDot"), "dot bad"); $("statusText").textContent = "Server not answering"; }
 }
 
 async function showLogs(name) {
