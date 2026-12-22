@@ -1,0 +1,45 @@
+# Keeps forks current with the projects they came from. See docs/fork-sync.md.
+#
+# It lives here, not in the forks, so that each fork's main can stay an exact copy and
+# its Actions can stay off (the original project's workflows would start running there).
+name: Update forks
+on:
+  schedule:
+    - cron: "17 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-forks
+
+jobs:
+  update:
+    name: ${{ matrix.fork }}
+    permissions:
+      contents: read
+      issues: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # To add a fork, copy an entry and give the token access to it. Leave out
+        # working-branch for a plain copy, and test if a clean merge is enough.
+        include:
+          - fork: walladanger/unsloth
+            upstream: unslothai/unsloth
+            branch: main
+            working-branch: feat/walladanger-production-edit
+            test: |
+              cd studio/backend
+              python -m pip install -q -r requirements/studio.txt 'numpy<3' 'pytest<9.2' pytest-asyncio pytest-timeout httpx
+              python -m pytest -q --tb=short --timeout=330 tests/test_mcp_tools_placement.py tests/test_mcp_tools_loading.py
+    uses: ./.github/workflows/sync-one-fork.yml
+    with:
+      fork: ${{ matrix.fork }}
+      upstream: ${{ matrix.upstream }}
+      branch: ${{ matrix.branch }}
+      working-branch: ${{ matrix.working-branch }}
+      test: ${{ matrix.test }}
+    secrets:
+      token: ${{ secrets.FORK_SYNC_TOKEN }}

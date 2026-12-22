@@ -234,9 +234,9 @@ only accepts Hugging Face names, you have two options. You can set `model` to
 Unsloth, which loads the file directly. The same switch helps if two `unsloth run`
 processes at once turn out to clash, which hasn't been tested yet.
 
-## Keeping the Unsloth fork up to date
+## Keeping forks up to date
 
-A daily job updates walladanger/unsloth from Unsloth's own repository. See [docs/fork-sync.md](docs/fork-sync.md).
+A daily job updates walladanger/unsloth, and any other fork you list, from the original project. See [docs/fork-sync.md](docs/fork-sync.md).
 
 ## Development
 

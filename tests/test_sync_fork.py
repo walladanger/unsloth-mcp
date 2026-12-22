@@ -20,7 +20,7 @@ def git(repo, *args):
 class World:
     def __init__(self, tmp_path, monkeypatch):
         self.tmp, self.patch = tmp_path, monkeypatch
-        self.pulls, self.runs = [], 0
+        self.pulls, self.runs, self.working = [], 0, WORKING
         self.upstream, self.fork, self.desk = (tmp_path / n for n in ("upstream", "fork.git", "desk"))
         git(tmp_path, "init", "-q", "-b", "main", str(self.upstream))
         self.commit(self.upstream, "a.txt", "one\n")
@@ -54,7 +54,7 @@ class World:
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         module.UPSTREAM_URL, module.FORK_URL = str(self.upstream), str(self.fork)
-        module.WORKING_BRANCH, module.WORK_DIR = WORKING, self.tmp / f"job{self.runs}"
+        module.WORKING_BRANCH, module.WORK_DIR = self.working, self.tmp / f"job{self.runs}"
         real = module.run
         module.run = lambda *args, ok=(0,): self.gh(args) if args[0] == "gh" else real(*args, ok=ok)
         getattr(module, step)()
@@ -76,7 +76,7 @@ class World:
     def check(self):
         found = self.load("check")
         self.patch.setenv("UPSTREAM_SHA", found["upstream"])
-        self.patch.setenv("WORKING_SHA", found["working"])
+        self.patch.setenv("WORKING_SHA", found.get("working", ""))
         return found["merge"]
 
     def publish(self, tests="success"):
@@ -169,3 +169,16 @@ def test_main_synced_by_hand_during_the_check(world):
     git(world.fork, "fetch", "-q", str(world.upstream), "+main:main")
     assert world.publish()["state"] == "updated"
     assert world.tip("main") == newest
+
+
+def test_fork_without_a_working_branch_is_a_plain_copy(world):
+    world.working, before = "", world.tip(WORKING)
+    new = world.commit(world.upstream, "b.txt", "new\n")
+    assert world.sync(tests="skipped") == "current"
+    assert world.tip("main") == new and world.tip(WORKING) == before and not world.pulls
+
+
+def test_renamed_working_branch_is_explained(world):
+    world.working = "feat/old-name"
+    with pytest.raises(SystemExit, match="If you renamed it"):
+        world.check()

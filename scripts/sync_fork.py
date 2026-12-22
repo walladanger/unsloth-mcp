@@ -1,12 +1,13 @@
-"""Keep the Unsloth fork current. Run by .github/workflows/sync-unsloth-fork.yml.
+"""Keep one fork current. Run by .github/workflows/sync-one-fork.yml.
 
 check    Reads both public repositories, without credentials. Tries to merge
          upstream into the working branch and leaves the merged files in WORK_DIR
          so the workflow can test them.
-publish  Needs push access. Fast-forwards the fork's main, then either advances the
-         working branch or opens a pull request that asks for help.
+publish  Needs push access. Fast-forwards the fork's copy of the upstream branch, then
+         either advances the working branch or opens a pull request that asks for help.
 
-main and the working branch are never force-pushed, so nobody's commits are overwritten.
+Neither branch is ever force-pushed, so nobody's commits are overwritten.
+Without a WORKING_BRANCH the fork is only kept as an exact copy.
 See docs/fork-sync.md.
 """
 
@@ -18,13 +19,15 @@ import subprocess
 import sys
 from pathlib import Path
 
-UPSTREAM_URL = os.environ.get("UPSTREAM_URL", "https://github.com/unslothai/unsloth.git")
-FORK_REPO = os.environ.get("FORK_REPO", "walladanger/unsloth")
-FORK_URL = os.environ.get("FORK_URL", f"https://github.com/{FORK_REPO}.git")
-WORKING_BRANCH = os.environ.get("WORKING_BRANCH", "feat/native-mcp-gpu-selection")
+FORK_REPO = os.environ.get("FORK_REPO", "")
+FORK_URL = f"https://github.com/{FORK_REPO}.git"
+UPSTREAM_REPO = os.environ.get("UPSTREAM_REPO", "")
+UPSTREAM_URL = f"https://github.com/{UPSTREAM_REPO}.git"
+UPSTREAM_BRANCH = os.environ.get("UPSTREAM_BRANCH", "main")
+WORKING_BRANCH = os.environ.get("WORKING_BRANCH", "")
 WORK_DIR = Path(os.environ.get("WORK_DIR", "fork"))
 UPDATE_BRANCH = "upstream-update"
-IDENTITY = ["-c", "user.name=unsloth-fork-sync", "-c", "user.email=unsloth-fork-sync@users.noreply.github.com"]
+IDENTITY = ["-c", "user.name=fork-sync", "-c", "user.email=fork-sync@users.noreply.github.com"]
 
 
 def run(*args: str, ok: tuple[int, ...] = (0,)) -> subprocess.CompletedProcess[str]:
@@ -55,7 +58,8 @@ def fetch() -> None:
             git("config", f"remote.{name}.promisor", "true")
             git("config", f"remote.{name}.partialclonefilter", "blob:none")
     git("fetch", "-q", "--no-tags", "--prune", "fork", "+refs/heads/*:refs/remotes/fork/*")
-    git("fetch", "-q", "--no-tags", "upstream", "+refs/heads/main:refs/remotes/upstream/main")
+    copied = f"refs/heads/{UPSTREAM_BRANCH}:refs/remotes/upstream/{UPSTREAM_BRANCH}"
+    git("fetch", "-q", "--no-tags", "upstream", f"+{copied}")
 
 
 def merge(working: str, upstream: str) -> tuple[str | None, list[str]]:
@@ -64,7 +68,7 @@ def merge(working: str, upstream: str) -> tuple[str | None, list[str]]:
     tree, *files = done.stdout.split("\n")
     if done.returncode:
         return None, [name for name in files if name]
-    message = f"Merge Unsloth {upstream[:9]} into {WORKING_BRANCH}"
+    message = f"Merge {UPSTREAM_REPO} {upstream[:9]} into {WORKING_BRANCH}"
     commit = git(*IDENTITY, "commit-tree", tree, "-p", working, "-p", upstream, "-m", message)
     return commit.stdout.strip(), []
 
@@ -79,7 +83,13 @@ def output(**values: str) -> None:
 
 def check() -> None:
     fetch()
-    upstream, working = sha("upstream/main"), sha(f"fork/{WORKING_BRANCH}")
+    upstream = sha(f"upstream/{UPSTREAM_BRANCH}")
+    if not WORKING_BRANCH:
+        output(upstream=upstream, merge="none")
+        return
+    if git("rev-parse", "-q", "--verify", f"fork/{WORKING_BRANCH}", ok=(0, 1)).returncode:
+        raise SystemExit(f"{FORK_REPO} has no {WORKING_BRANCH} branch. If you renamed it, update sync-forks.yml.")
+    working = sha(f"fork/{WORKING_BRANCH}")
     if contains(working, upstream):
         output(upstream=upstream, working=working, merge="current")
         return
@@ -105,7 +115,7 @@ def ask_for_help(upstream: str, reason: str) -> str:
     query = f"repos/{FORK_REPO}/pulls?state=open&head={owner}:{UPDATE_BRANCH}&base={WORKING_BRANCH}"
     pulls = json.loads(run("gh", "api", query).stdout)
     body = (
-        f"The daily update from Unsloth needs a decision.\n\n{reason}\n\n"
+        f"The daily update from {UPSTREAM_REPO} needs a decision.\n\n{reason}\n\n"
         f"`{WORKING_BRANCH}` has not been changed. Fix this on the `{UPDATE_BRANCH}` branch, then choose "
         "**Create a merge commit**. Do not squash or rebase, or the same conflict comes back the next day."
     )
@@ -113,21 +123,25 @@ def ask_for_help(upstream: str, reason: str) -> str:
         run("gh", "api", "-X", "PATCH", f"repos/{FORK_REPO}/pulls/{pulls[0]['number']}", "-f", f"body={body}")
         return pulls[0]["html_url"]
     created = run(
-        "gh", "api", f"repos/{FORK_REPO}/pulls", "-f", "title=Bring the latest Unsloth into your version",
+        "gh", "api", f"repos/{FORK_REPO}/pulls", "-f", f"title=Bring the latest {UPSTREAM_REPO} into your version",
         "-f", f"head={UPDATE_BRANCH}", "-f", f"base={WORKING_BRANCH}", "-f", f"body={body}",
     )  # fmt: skip
     return json.loads(created.stdout)["html_url"]
 
 
 def publish() -> None:
-    upstream, working = os.environ["UPSTREAM_SHA"], os.environ["WORKING_SHA"]
+    upstream, working = os.environ["UPSTREAM_SHA"], os.environ.get("WORKING_SHA", "")
     tests_passed = os.environ.get("TESTS") == "success"
     fetch()
 
-    if not contains("upstream/main", "fork/main"):
-        raise SystemExit("The fork's main has commits that Unsloth does not, so it was left alone.")
-    if contains(upstream, "fork/main"):  # False only if main was synced by hand since the check.
-        push(upstream, "main")
+    copy = f"fork/{UPSTREAM_BRANCH}"
+    if not contains(f"upstream/{UPSTREAM_BRANCH}", copy):
+        raise SystemExit(f"{copy} has commits that {UPSTREAM_REPO} does not, so it was left alone.")
+    if contains(upstream, copy):  # False only if it was synced by hand since the check.
+        push(upstream, UPSTREAM_BRANCH)
+    if not WORKING_BRANCH:
+        output(state="current")
+        return
 
     if sha(f"fork/{WORKING_BRANCH}") != working:
         output(state="moved")  # Pushed to since the check. The next run tests the new commit.
