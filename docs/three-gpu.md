@@ -5,6 +5,11 @@ to three instances. If your current config explicitly sets a limit of two,
 change max_models under [mcp] to 3 and restart after draining sessions.
 Keep the controller on loopback. The panel can start processes.
 
+Each worker owns one card; no model is split across cards. On a PC where the
+3090s sit on PCIe x8 and the 4070 on PCIe x1, that matters: give the 4070 a
+model that fits in its free memory (about 10 GB, as it also drives the
+displays). Loading over x1 is slower, but once loaded it runs from its own VRAM.
+
 1. Choose one NVIDIA device per row. Use the PCI bus label to distinguish
    identical cards. Select a local GGUF per row and context in tokens.
 2. Choose Load all three. The panel previews weight headroom and asks for

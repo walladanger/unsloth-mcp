@@ -165,7 +165,8 @@ def run_measure(cfg: Config, *, presets: list[str] | None, model: str | None,
             continue
         _say(f"  {f['folder']}: {len(f['models'])} GGUF model(s) ({tag})")
         for m in f["models"]:
-            _say(f"    - {m['name']}  ({m.get('size_gb', '?')} GB)  {m['path']}")
+            tag = "  [helper: MTP/DFlash draft]" if m.get("helper") else ""
+            _say(f"    - {m['name']}  ({m.get('size_gb', '?')} GB)  {m['path']}{tag}")
     _say()
 
     results: list[dict[str, Any]] = []
@@ -176,7 +177,8 @@ def run_measure(cfg: Config, *, presets: list[str] | None, model: str | None,
             _say(f"Model: {exc}")
             spec = None
         if spec is None or not os.path.exists(spec):
-            _say("Skipping the load test: the model was not found in the configured "
+            _say("Skipping the load test until one model is named exactly." if spec is None else
+                 "Skipping the load test: the model was not found in the configured "
                  "folders, and measure never downloads a model. Add the folder that holds "
                  "it to [models] dirs in config.toml, or pass --model with its path.")
         else:

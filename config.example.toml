@@ -24,7 +24,9 @@ parallel = 1                     # simultaneous requests; context is split betwe
 mtp = true
 offload_engram = true
 flash_attn = true
-gpus = ["3090"]                  # both RTX 3090s; keeps the 4070 (display GPU) out
+gpus = ["3090"]                  # both RTX 3090s (PCIe x8). The 4070 sits on PCIe x1, so it runs
+                                 # its own smaller model (gpus = ["4070"] on that load, or the
+                                 # panel's "Load all three"); never split one model onto it
 n_cpu_moe = 0                    # raise (e.g. 4, 8, 12) if the model runs out of VRAM: those
                                  # layers' MoE experts move to system RAM, slower but it fits
 tensor_split = ""                # e.g. "1,1"; empty lets llama.cpp split by free memory
