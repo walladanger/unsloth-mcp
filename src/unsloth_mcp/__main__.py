@@ -11,6 +11,7 @@ import argparse
 import sys
 
 from .config import load_config
+from .coding import apply_coding_defaults
 from . import diagnostics as diag
 
 COMPONENT = "server"
@@ -69,10 +70,19 @@ def _main(argv: list[str] | None = None) -> int:
                     help="Serve over stdio for one client instead of shared HTTP")
     ap.add_argument("--host", help="Override [mcp] host")
     ap.add_argument("--port", type=int, help="Override [mcp] port")
+    ap.add_argument("--coding-model", help="Use a local GGUF as the 32K coding default")
+    ap.add_argument("--coding-gpus", help="GPU indices for --coding-model, e.g. 0,1")
     args = ap.parse_args(argv)
 
     with diag.span("config"):
         cfg = load_config(args.config)
+        if args.coding_model is not None:
+            try:
+                apply_coding_defaults(cfg, args.coding_model, args.coding_gpus)
+            except ValueError as exc:
+                ap.error(str(exc))
+        elif args.coding_gpus is not None:
+            ap.error("--coding-gpus requires --coding-model")
     if args.host:
         cfg.mcp.host = args.host
     if args.port:

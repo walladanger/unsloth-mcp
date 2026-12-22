@@ -1,5 +1,19 @@
 # unsloth-mcp
 
+### Optional local coding workflow
+
+Launch with `unsloth-mcp --coding-model "C:\Models\coder.gguf" --coding-gpus 0,1`.
+This selects a 32,768-token default with one slot, F16 KV and no MTP or engram offload.
+Omit the GPU flag to retain configured GPU settings. The override lasts for this process.
+Keep the flags in your launcher to reuse it. Your TOML and autoload choice stay unchanged.
+Use `load_model` without overrides if the instance is idle, then check `server_status`.
+
+For independent local drafts, call `chat` with a focused `prompt` and a `coding_role`
+of `gui`, `engine` or `packaging`. Send only relevant snippets without credentials.
+Serialize calls on a single slot. The caller tracks progress, handles BLOCKED replies,
+reviews changes and runs tests. These requests do not execute code, create persistent
+agents or write to Studio chat history.
+
 An MCP server that lets other apps control a local Unsloth inference engine, so Unsloth can
 replace LM Studio and Ollama. It runs one large model across both GPUs (for example
 Qwen4-35B-A3B UD-Q8_K_XL with 512K context) or two smaller models side by side, each on its

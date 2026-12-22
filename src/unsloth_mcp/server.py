@@ -16,6 +16,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from . import diagnostics as diag
 from .config import Config
+from .coding import coding_system
 from .models import resolve_model, scan_model_dirs
 from .presets import choose_preset, fits, free_memory
 from .supervisor import EngineSupervisor, LoadOptions, list_gpus
@@ -439,16 +440,23 @@ def build_server(cfg: Config) -> tuple[MCPServer, Controller]:
         top_p: float | None = None,
         top_k: int | None = None,
         enable_thinking: bool | None = None,
+        coding_role: str | None = None,
     ) -> dict[str, Any]:
         """Send a chat request to a loaded model and return its reply.
 
         Give either prompt (one user message) or messages (OpenAI-style list of
         {"role", "content"}). enable_thinking turns Qwen's reasoning mode on or off.
         Leave sampling settings empty to use the model's recommended ones.
+        Optional coding_role: gui, engine or packaging. Supply a focused prompt only.
+        Returns a proposed patch or BLOCKED. The caller reviews, applies and tests it.
         """
         if not prompt and not messages:
             raise ValueError("Give prompt or messages.")
         msgs: list[dict[str, Any]] = []
+        if coding_role is not None:
+            if messages is not None or system is not None:
+                raise ValueError("Use coding_role with prompt only.")
+            system = coding_system(coding_role)
         if system:
             msgs.append({"role": "system", "content": system})
         msgs += messages or []
