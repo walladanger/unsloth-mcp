@@ -17,11 +17,12 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 from . import diagnostics as diag
+from . import fit as fitmod
 from .config import Config
 from .coding import coding_system
 from .models import resolve_model, scan_model_dirs
 from .presets import choose_preset, fits, free_memory
-from .supervisor import EngineSupervisor, LoadOptions, list_gpus
+from .supervisor import EngineSupervisor, LoadOptions, list_gpus, resolve_gpus
 
 INSTRUCTIONS = """\
 Controls local Unsloth (llama.cpp) inference engines. Up to a configured number of models
@@ -179,6 +180,31 @@ class Controller:
                 "auto_reason": reason, "memory": mem, "presets": out,
                 "note": "Free memory counts the chosen GPUs only. A model that is already "
                         "loaded in the same instance is unloaded before 'auto' measures."}
+
+    async def fit(self, gpus: list[str] | None = None, model: str | None = None) -> dict[str, Any]:
+        """Grade every local model for the chosen cards; with `model`, also pick its cards."""
+        cards = await anyio.to_thread.run_sync(list_gpus) or []
+        ram = (await anyio.to_thread.run_sync(free_memory, []))["free_ram_gb"]
+        chosen_idx = resolve_gpus(list(gpus or []), cards) if gpus else []
+        chosen = [g for g in cards if g["index"] in chosen_idx]
+        models = (await self.models())["models"]
+        out: dict[str, Any] = {
+            "gpus": [{**g, "slow": fitmod.is_slow(g), "budget_gb": round(fitmod.budget_gib(g), 1)}
+                     for g in cards],
+            "chosen": chosen_idx,
+            "free_ram_gb": ram,
+            "rule": "Unsloth Studio's estimate: file size + 15% + 1 GB for context, 3% of each "
+                    "card kept free; +0.5 GB per extra card in a split.",
+        }
+        if chosen:
+            out["grade"] = fitmod.grade_models(models, chosen, ram)
+        if model:
+            m = next((x for x in models if model in (x["path"], x["name"])), None)
+            if m is None:
+                raise ValueError(f"'{model}' is not one of the local models.")
+            out["pick"] = {"model": m["path"],
+                           **fitmod.pick_cards(int(m["size_gb"] * 1e9), cards, ram)}
+        return out
 
     async def models(self) -> dict[str, Any]:
         models = await anyio.to_thread.run_sync(scan_model_dirs, self.cfg.model_dirs)
@@ -376,6 +402,15 @@ def build_server(cfg: Config) -> tuple[MCPServer, Controller]:
         """One model per GPU. Plan or apply two rows (one model on each 3090) or three (plus
         the 4070), each with uuid, model (local path) and context (tokens). Preview first."""
         return await ctl.triple(assignments, preview)
+
+    @mcp.tool()
+    @user_errors
+    async def check_fit(gpus: list[str] | None = None, model: str | None = None) -> dict[str, Any]:
+        """Which local models fit on which GPUs. Give `gpus` (numbers or names) to grade every
+        local model for those cards (fits, tight, partial = spills to RAM, oom); give `model`
+        to get the cards it should go on (the fewest fast cards that hold it). Cards on a slow
+        PCIe slot (x4 or narrower) are flagged and never picked alongside faster ones."""
+        return await ctl.fit(gpus, model)
 
     @mcp.tool()
     @user_errors

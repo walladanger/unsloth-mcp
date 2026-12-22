@@ -54,7 +54,7 @@ waits until the model answers, and stops the whole process tree to unload.
 - **GPU status lights:** each GPU has its own colour (`[mcp] gpu_colors`, cyan for GPU 0,
   violet for GPU 1 and coral red for GPU 2 by default). While a model loads, the tray icon and the panel's status dots
   show that GPU's colour dimmed; once the model answers, the colour brightens with a faint glow,
-  like a light switching on. A model spread over both GPUs shows both colours as halves, and
+  like a light switching on. A model spread over both GPUs shows one whole light per GPU, side by side, and
   the panel's memory bars use each GPU's colour too. Failed is still red and idle grey.
 - **Tray popup and toasts:** left-click the tray icon for a small status window by the clock:
   one row per GPU in the PC with its light, what is loaded on it and its VRAM, then free VRAM
@@ -82,10 +82,32 @@ also add more presets; "auto" checks them in file order. You can force one with
 `load_model(preset="full")` or from the panel, and any setting passed explicitly, such as
 `context_length`, overrides the preset.
 
+### Loading from the panel
+
+The panel's "Load models" card has three buttons for the three ways to load:
+
+- **One model on one GPU:** pick a card (any of them, the 4070 included) and a model. It
+  uses the `single` preset by default.
+- **One model across several GPUs:** tick the cards to spread one model over. Cards on a
+  slow PCIe slot (x4 or narrower, found from `nvidia-smi`) can be ticked for a test, after
+  a warning, but are never picked automatically alongside faster cards.
+- **A separate model on each GPU:** see below.
+
+Every model in the lists is graded for the ticked cards: fits, tight fit, spills to RAM, or
+too big. The rule is Unsloth Studio's (file size + 15% + 1 GB for context, 3% of each card
+kept free), plus 0.5 GB for each extra card in a split. "Pick the GPUs for this model" does it
+the other way round: it ticks the fewest fast cards that hold the chosen model. MCP clients get
+the same from the `check_fit` tool.
+
+The **GPU light colours** card sets each GPU's colour from presets, a colour box or an
+eyedropper (Chrome or Edge) that picks any pixel on the screen. Colours you save there are kept
+in `~/.unsloth-mcp/gpu_colors.json` and override `[mcp] gpu_colors`; the same card switches the
+lights' gentle pulse on or off (`[mcp] pulse`).
+
 ### One model per GPU
 
 Besides one big model over both 3090s, you can run a separate model on each card. In the
-panel's "One model per GPU" card, tick the GPUs (the two 3090s by default; the 4070 too if
+panel's "Load models" card, choose "A separate model on each GPU", tick the GPUs (the two 3090s by default; the 4070 too if
 you want a third model), pick a model and context for each, then Load two (or Load all
 three). Each model gets its own port, and the built-in `single` preset (64K context, q8 KV,
 no MTP) keeps the big-model presets off small models. The tray's "Load last

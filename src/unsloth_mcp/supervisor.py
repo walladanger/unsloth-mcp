@@ -44,23 +44,39 @@ class LoadOptions:
     extra_args: list[str] = field(default_factory=list)
 
 
+GPU_FIELDS = "index,name,memory.used,memory.total,utilization.gpu,uuid,pci.bus_id"
+
+
 def list_gpus() -> list[dict] | None:
-    """GPUs as nvidia-smi numbers them (PCI bus order), or None without nvidia-smi."""
-    try:
-        out = subprocess.run(
-            ["nvidia-smi", "--query-gpu=index,name,memory.used,memory.total,utilization.gpu,uuid,pci.bus_id",
-             "--format=csv,noheader,nounits"],
-            capture_output=True, text=True, timeout=5, check=True,
-        ).stdout
-    except (OSError, subprocess.SubprocessError):
+    """GPUs as nvidia-smi numbers them (PCI bus order), or None without nvidia-smi.
+
+    Each GPU also gets `link_width`, the widest PCIe link its slot allows (16, 8, 4, 1),
+    when nvidia-smi reports it; fit.py treats x4 or narrower as a slow slot.
+    """
+    out = None
+    for fields in (GPU_FIELDS + ",pcie.link.width.max", GPU_FIELDS):
+        try:
+            out = subprocess.run(
+                ["nvidia-smi", f"--query-gpu={fields}", "--format=csv,noheader,nounits"],
+                capture_output=True, text=True, timeout=5, check=True,
+            ).stdout
+            break
+        except subprocess.CalledProcessError:
+            continue  # an older nvidia-smi without the link field: ask again without it
+        except (OSError, subprocess.SubprocessError):
+            return None
+    if out is None:
         return None
     gpus = []
     for line in out.strip().splitlines():
         parts = [p.strip() for p in line.split(",")]
-        if len(parts) == 7:
-            gpus.append({"index": int(parts[0]), "name": parts[1], "used_mib": int(parts[2]),
-                         "total_mib": int(parts[3]), "util_pct": int(parts[4]) if parts[4].isdigit() else None,
-                         "uuid": parts[5], "bus": parts[6]})
+        if len(parts) in (7, 8):
+            gpu = {"index": int(parts[0]), "name": parts[1], "used_mib": int(parts[2]),
+                   "total_mib": int(parts[3]), "util_pct": int(parts[4]) if parts[4].isdigit() else None,
+                   "uuid": parts[5], "bus": parts[6]}
+            if len(parts) == 8 and parts[7].isdigit():
+                gpu["link_width"] = int(parts[7])
+            gpus.append(gpu)
     return gpus
 
 

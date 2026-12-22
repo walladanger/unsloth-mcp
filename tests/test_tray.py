@@ -128,7 +128,7 @@ def test_light_follows_gpu_colour():
     assert key == "starting" and segs == [((17, 106, 119), False)]
     # ready: full colour, lit
     assert light_segments(_st({"state": "ready", "gpu_indices": [1]}), GPU_COLOURS)[1] == [(CYAN, True)]
-    # one model on both GPUs: two halves, in GPU order
+    # one model on both GPUs: two dots, in GPU order
     assert light_segments(_st({"state": "ready", "gpu_indices": [2, 1]}), GPU_COLOURS)[1] == \
         [(CYAN, True), (VIOLET, True)]
     # two models, one still loading: that GPU stays dim
@@ -154,11 +154,15 @@ def test_lit_icon_glows_and_dim_does_not(tmp_path, monkeypatch):
     assert dim.getpixel((32, 32))[:3] == (17, 106, 119)
     assert lit.getpixel((32, 32))[:3] == CYAN
     # just outside the light: the glow tints the background only when lit
-    assert dim.getpixel((32, 15))[:3] == (24, 24, 27)
-    _, g, b = lit.getpixel((32, 15))[:3]
+    assert dim.getpixel((32, 7))[:3] == (24, 24, 27)
+    _, g, b = lit.getpixel((32, 7))[:3]
     assert b > 27 and g > 24
-    halves = _icon_image([(CYAN, True), (VIOLET, True)])
-    assert halves.getpixel((24, 32))[:3] == CYAN and halves.getpixel((40, 32))[:3] == VIOLET
+    # two GPUs: two whole dots side by side, never one split light
+    two = _icon_image([(CYAN, True), (VIOLET, True)])
+    assert two.getpixel((18, 32))[:3] == CYAN and two.getpixel((46, 32))[:3] == VIOLET
+    assert two.getpixel((32, 32))[:3] != CYAN and two.getpixel((32, 32))[:3] != VIOLET  # gap
+    three = _icon_image([(CYAN, True), (VIOLET, False), ((248, 113, 113), True)])
+    assert three.getpixel((13, 32))[:3] == CYAN and three.getpixel((51, 32))[:3] == (248, 113, 113)
 
 
 def test_menu_builds(ctl: TrayController):
@@ -205,3 +209,12 @@ def test_popup_rows_list_every_gpu():
     assert rows[1] == {**rows[1], "name": "RTX 3090", "light": "#22D3EE", "lit": True,
                        "state": "ready", "models": ["m0: Qwen4.gguf · 512K"]}
     assert rows[2]["light"] == "#54467D" and rows[2]["lit"] is False and rows[2]["state"] == "loading"
+
+
+def test_lit_light_has_a_halo_and_pulses():
+    pytest.importorskip("PIL")
+    from unsloth_mcp.tray import _icon_image
+    bright, soft = _icon_image([(CYAN, True)]), _icon_image([(CYAN, True)], glow=0.62)
+    # the halo reaches well past the light, and the pulse dims it without moving the light
+    assert sum(bright.getpixel((32, 6))[:3]) > sum(soft.getpixel((32, 6))[:3])
+    assert bright.getpixel((32, 32))[:3] == soft.getpixel((32, 32))[:3] == CYAN

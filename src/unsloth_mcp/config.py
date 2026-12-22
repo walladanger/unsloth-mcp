@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import tomllib
@@ -97,6 +98,7 @@ class McpConfig:
     # status-light colour per GPU (nvidia-smi index): dim while a model loads there, lit when ready
     notifications: bool = True  # tray toasts when a model loads, is ready, fails or unloads
     gpu_colors: dict = field(default_factory=lambda: {"0": "#22D3EE", "1": "#A78BFA", "2": "#F87171"})
+    pulse: bool = True  # a slight pulse on lit status lights (tray, popup and panel)
 
 
 @dataclass
@@ -128,6 +130,34 @@ def _gpu_colors(raw: Any) -> dict[str, str]:
             raise ValueError(f"[mcp] gpu_colors: use a GPU index and a #RRGGBB colour, got {k} = {v!r}")
         out[str(int(k))] = v.upper()
     return out
+
+
+def colors_path() -> Path:
+    """Colours picked in the panel; they override [mcp] gpu_colors without touching config.toml."""
+    return Path.home() / ".unsloth-mcp" / "gpu_colors.json"
+
+
+def load_user_colors() -> dict:
+    """{"colors": {"0": "#RRGGBB", ...}, "saved": ["#RRGGBB", ...]} from the panel, or empty."""
+    try:
+        raw = json.loads(colors_path().read_text(encoding="utf-8"))
+        colors = _gpu_colors(raw.get("colors") or {})
+        saved = [c.upper() for c in raw.get("saved") or [] if isinstance(c, str) and _HEX.match(c)]
+        pulse = raw.get("pulse")
+        return {"colors": colors, "saved": saved[:24], "pulse": pulse if isinstance(pulse, bool) else None}
+    except (OSError, ValueError, AttributeError):
+        return {"colors": {}, "saved": [], "pulse": None}
+
+
+def save_user_colors(colors: dict, saved: list, pulse: bool | None = None) -> dict:
+    """Check and store the panel's colours (and the pulse switch); returns what was stored."""
+    data = {"colors": _gpu_colors(colors),
+            "saved": list(dict.fromkeys(c.upper() for c in saved if isinstance(c, str) and _HEX.match(c)))[:24],
+            "pulse": pulse if isinstance(pulse, bool) else None}
+    path = colors_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    return data
 
 
 def gpu_color(cfg: Config, index: int | str) -> str | None:
@@ -175,4 +205,8 @@ def load_config(path: str | Path | None = None) -> Config:
         raise ValueError(f"[defaults] preset '{cfg.defaults.preset}' is not defined")
     if cfg.engine.backend not in ("unsloth", "llama-server"):
         raise ValueError("[engine] backend must be 'unsloth' or 'llama-server'")
+    user = load_user_colors()  # the panel's picks win over config.toml
+    cfg.mcp.gpu_colors = {**cfg.mcp.gpu_colors, **user["colors"]}
+    if user["pulse"] is not None:
+        cfg.mcp.pulse = user["pulse"]
     return cfg

@@ -133,15 +133,22 @@ input:focus,select:focus{border-color:var(--sel)}
 [data-style^=unsloth] .brand .name{display:none}
 [data-style^=unsloth] .brand .name-u{display:inline;font-weight:500;color:var(--mute);font-size:16px}
 .pill{display:flex;align-items:center;gap:8px;margin-left:auto;background:var(--panel2);border-radius:99px;padding:6px 14px;min-height:36px;font-size:14px}
-.dot{width:9px;height:9px;border-radius:50%;background:var(--mute);flex:none}
+.dot{width:14px;height:14px;border-radius:50%;background:var(--mute);flex:none}
 .dot.ok{background:var(--ok)} .dot.bad{background:var(--bad)}
 .dot.busy{background:var(--acc);animation:pulse 1s infinite alternate}
 @keyframes pulse{to{opacity:.35}}
 @media(prefers-reduced-motion:reduce){.dot.busy{animation:none}}
 /* GPU lights: dim while a model loads on that GPU, then brighter with a faint glow */
 .dot.gpu{transition:background .6s,box-shadow .6s,filter .6s}
-.dot.gpu.lit,.dot.gpu.part{box-shadow:0 0 6px 1px color-mix(in srgb,var(--glow) 55%,transparent)}
-.inst h3 .dot{display:inline-block;margin-right:8px;vertical-align:middle}
+.dot.gpu.lit{box-shadow:var(--halo);animation:halo 2.6s ease-in-out infinite;
+  --halo:0 0 0 2px color-mix(in srgb,var(--glow) 45%,transparent),0 0 10px 3px color-mix(in srgb,var(--glow) 75%,transparent),0 0 24px 8px color-mix(in srgb,var(--glow) 40%,transparent);
+  --halo-in:0 0 0 1px color-mix(in srgb,var(--glow) 30%,transparent),0 0 7px 2px color-mix(in srgb,var(--glow) 55%,transparent),0 0 16px 5px color-mix(in srgb,var(--glow) 25%,transparent)}
+@keyframes halo{0%,100%{box-shadow:var(--halo);filter:brightness(1.08)}50%{box-shadow:var(--halo-in);filter:brightness(.97)}}
+.no-pulse .dot.gpu.lit{animation:none}
+@media(prefers-reduced-motion:reduce){.dot.gpu.lit{animation:none}}
+.dot.gpus{width:auto;height:auto;background:none;display:inline-flex;gap:8px;border-radius:0}
+.dot.gpus>i{display:block}
+.inst h3 .dot{display:inline-block;margin-right:10px;vertical-align:middle}
 @media(prefers-reduced-motion:reduce){.dot.gpu{transition:none}}
 .stylepick{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--mute)}
 .stylepick select{width:auto;min-height:36px;padding:4px 8px;font-size:14px}
@@ -173,6 +180,7 @@ main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;padding
 .tag.ok{background:var(--ok-bg);color:var(--ok)}
 .tag.bad{background:var(--bad-bg);color:var(--bad)}
 .tag.warn{background:var(--warn-bg);color:var(--warn)}
+.note.warn{background:var(--warn-bg);color:var(--warn);font-size:12px;font-weight:600;padding:6px 10px;border-radius:6px;white-space:normal}
 
 .inst{border:var(--bw) solid var(--line);background:var(--panel2);border-radius:calc(var(--r) - 4px);padding:12px;margin-bottom:10px}
 [data-style=revline-garage] .inst{border:0}
@@ -213,3 +221,30 @@ pre{font:12px/1.45 var(--mono);background:var(--bg);border:1px solid var(--line)
 #tripleRows select,#tripleRows input[type=number]{width:100%}
 #tripleRows .pg-card{justify-content:flex-start}
 #tripleRows .pg-card input[type=checkbox]{width:16px;height:16px;min-height:0;padding:0;margin:0;flex:none;accent-color:var(--acc)}
+
+.modes{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:4px 0 8px}
+.modes button{font-size:13px;line-height:1.25;padding:8px 6px;min-height:52px;text-align:center}
+.modes button.on{border:2px solid var(--sel);background:var(--sel-bg);font-weight:600}
+#modeHelp{margin:0 0 8px}
+#gpuPick{display:flex;flex-direction:column;gap:6px;margin:4px 0 4px}
+#gpuPick .gpu-tick{display:flex;align-items:center;gap:8px;font-weight:600;cursor:pointer}
+#gpuPick input{width:16px;height:16px;min-height:0;padding:0;margin:0;flex:none;accent-color:var(--acc)}
+.more{margin-top:10px}
+.more summary{cursor:pointer;color:var(--mute);font-size:14px}
+.lblrow{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+button.link{background:none;border:0;padding:0;min-height:0;color:var(--acc-ink,var(--acc));font-size:13px;text-decoration:underline}
+.fit-note{font-size:13px;margin:6px 0 0;color:var(--mute);min-height:1em}
+.fit-note.fits{color:var(--ok)} .fit-note.tight,.fit-note.partial{color:var(--warn)} .fit-note.oom{color:var(--bad)}
+#gpuPick .small{font-weight:400}
+
+/* GPU light colours */
+#lights .lrow{display:grid;grid-template-columns:auto 1fr auto auto;align-items:center;gap:10px;padding:8px;border-radius:8px;cursor:pointer}
+#lights .lrow.sel{background:var(--sel-bg);outline:2px solid var(--sel)}
+#lights .lrow .dot{margin:0 4px}
+#lights input[type=color]{width:42px;height:32px;padding:0;border:1px solid var(--line);border-radius:6px;background:none;cursor:pointer}
+#lights .eye{min-height:32px;padding:4px 10px;font-size:13px}
+.swatches{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.swatches button{width:26px;height:26px;min-height:0;padding:0;border-radius:50%;border:2px solid var(--line)}
+.swatches button:hover{transform:scale(1.12)}
+#lights .row2{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px}
+input[type=checkbox],input[type=radio]{width:16px;height:16px;min-height:0;padding:0;margin:0 6px 0 0;vertical-align:middle;accent-color:var(--acc)}

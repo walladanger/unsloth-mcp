@@ -11,7 +11,7 @@ Each worker owns one card; no model is split across cards. On a PC where the
 model that fits in its free memory (about 10 GB, as it also drives the
 displays). Loading over x1 is slower, but once loaded it runs from its own VRAM.
 
-1. In "One model per GPU", tick the cards to use (the two 3090s by default).
+1. In "Load models", choose "A separate model on each GPU", then tick the cards to use (the two 3090s by default).
    Choose one NVIDIA device per row. Use the PCI bus label to distinguish
    identical cards. Select a local GGUF per row and context in tokens.
 2. Choose Load two (or Load all three). The panel previews weight headroom and asks for

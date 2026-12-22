@@ -69,7 +69,7 @@ def light_segments(state: dict[str, Any] | None,
 
     A GPU whose model is loading shows its colour dimmed (lit=False); once the model
     answers, the colour is full and lit=True (drawn with a soft glow). Failed and idle
-    keep their red and grey. A model on both GPUs gives two segments, drawn as halves.
+    keep their red and grey. A model on both GPUs gives two segments, drawn as two dots.
     """
     key = overall_state(state)
     if key in ("failed", "idle"):
@@ -296,56 +296,84 @@ class TrayController:
             webbrowser.open(self.log_path.as_uri())
 
 
-def _light(segments, size: int):
-    """A round light of `size` px: one pie slice per segment, with a glow when lit."""
+def _light(segments, size: int, gap: int = 0, glow: float = 1.0):
+    """Status lights of `size` px: one whole round dot per segment, side by side.
+
+    A lit dot gets a halo: a bright inner ring and a wide soft glow, scaled by `glow`
+    (the tray pulses it gently between about 0.6 and 1). Returns the image and the padding
+    left round the dots for the halo.
+    """
     from PIL import Image, ImageDraw, ImageFilter
 
-    pad = max(3, size // 5)  # room for the glow
-    full = size + 2 * pad
-    img = Image.new("RGBA", (full, full), (0, 0, 0, 0))
+    n = len(segments)
+    pad = max(6, round(size * 0.55))  # room for the halo to fade out before the image edge
+    width = n * size + (n - 1) * gap
+    img = Image.new("RGBA", (width + 2 * pad, size + 2 * pad), (0, 0, 0, 0))
+    boxes = [(pad + k * (size + gap), pad) for k in range(n)]
     if any(lit for _, lit in segments):
-        halo = Image.new("RGBA", (full, full), (0, 0, 0, 0))
-        hd = ImageDraw.Draw(halo)
-        _pie(hd, (pad - 1, pad - 1, pad + size, pad + size), segments, alpha=150, lit_only=True)
-        img.alpha_composite(halo.filter(ImageFilter.GaussianBlur(pad / 2)))
-    _pie(ImageDraw.Draw(img), (pad, pad, pad + size - 1, pad + size - 1), segments)
+        for spread, alpha, blur in ((pad * 0.45, 170, pad * 0.42), (pad * 0.15, 240, pad * 0.18)):
+            halo = Image.new("RGBA", img.size, (0, 0, 0, 0))
+            hd = ImageDraw.Draw(halo)
+            for (x, y), (rgb, lit) in zip(boxes, segments):
+                if lit:
+                    e = spread * glow
+                    hd.ellipse((x - e, y - e, x + size - 1 + e, y + size - 1 + e),
+                               fill=tuple(rgb) + (round(alpha * glow),))
+            img.alpha_composite(halo.filter(ImageFilter.GaussianBlur(max(1.0, blur))))
+    d = ImageDraw.Draw(img)
+    for (x, y), (rgb, _) in zip(boxes, segments):
+        d.ellipse((x, y, x + size - 1, y + size - 1), fill=tuple(rgb) + (255,))
     return img, pad
 
 
-def _pie(d, box, segments, alpha: int = 255, lit_only: bool = False) -> None:
-    step = 360 / len(segments)
-    for n, (rgb, lit) in enumerate(segments):
-        if lit_only and not lit:
-            continue
-        if len(segments) == 1:
-            d.ellipse(box, fill=tuple(rgb) + (alpha,))
-        else:  # first GPU on the left half, second on the right
-            d.pieslice(box, 90 + n * step, 90 + (n + 1) * step, fill=tuple(rgb) + (alpha,))
+# Dot size and gap for 1, 2 and 3 GPUs: plain icon, then the badge on Unsloth's sticker.
+# (About 1.5x the first version, at the user's request.)
+_PLAIN = {1: (40, 0), 2: (24, 5), 3: (16, 3)}
+_BADGE = {1: (28, 0), 2: (18, 3), 3: (13, 3)}
+PULSE = (1.0, 0.9, 0.75, 0.62, 0.75, 0.9)  # glow strength per tray frame: a slow, slight pulse
 
 
-def _icon_image(segments, unsloth: bool = False):
-    """The tray icon: a status light, or Unsloth's sticker with the light as a badge.
+def _icon_image(segments, unsloth: bool = False, glow: float = 1.0):
+    """The tray icon: status lights, or Unsloth's sticker with the lights as a badge.
 
     `segments` is light_segments()'s list, or one (r, g, b) colour for a plain lit light.
+    Each GPU in use gets its own whole dot, in GPU order.
     """
     from PIL import Image, ImageDraw
 
     if isinstance(segments, tuple):
         segments = [(segments, True)]
+    segments = list(segments)[:3]
+    n = len(segments)
     img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     sticker_path = brand_file("sticker-96.png") if unsloth else None
     if sticker_path is not None:  # fetched with `unsloth-mcp get-unsloth-logo`
-        sticker = Image.open(sticker_path).convert("RGBA").resize((60, 60), Image.LANCZOS)
+        sticker = Image.open(sticker_path).convert("RGBA").resize((60, 60), Image.Resampling.LANCZOS)
         img.alpha_composite(sticker, (0, 0))
-        d.ellipse((34, 34, 63, 63), fill=(24, 24, 24, 255))  # dark ring keeps the badge visible
-        light, pad = _light(segments, 22)
-        img.alpha_composite(light.crop((pad - 2, pad - 2, pad + 24, pad + 24)), (36, 36))
+        size, gap = _BADGE[n]
+        light, pad = _light(segments, size, gap, glow)
+        w = n * size + (n - 1) * gap
+        x0, y0 = 63 - w - 6, 63 - size - 6
+        if n == 1:  # a dark ring keeps the badge visible on the sticker
+            d.ellipse((x0, y0, 63, 63), fill=(24, 24, 24, 255))
+        else:  # a dark pill along the bottom right holds one dot per GPU
+            d.rounded_rectangle((x0, y0, 63, 63), radius=(size + 6) // 2, fill=(24, 24, 24, 255))
+        _paste(img, light, x0 + 3 - pad, y0 + 3 - pad)
         return img
-    d.rounded_rectangle((4, 4, 60, 60), radius=14, fill=(24, 24, 27, 255))
-    light, pad = _light(segments, 30)
-    img.alpha_composite(light, (17 - pad, 17 - pad))
+    d.rounded_rectangle((2, 2, 62, 62), radius=14, fill=(24, 24, 27, 255))
+    size, gap = _PLAIN[n]
+    light, pad = _light(segments, size, gap, glow)
+    w = n * size + (n - 1) * gap
+    _paste(img, light, 32 - w // 2 - pad, 32 - size // 2 - pad)
     return img
+
+
+def _paste(img, light, x: int, y: int) -> None:
+    """alpha_composite that allows the halo to run past the icon's edge (it is clipped there)."""
+    left, top = max(0, -x), max(0, -y)
+    right, bottom = min(light.width, img.width - x), min(light.height, img.height - y)
+    img.alpha_composite(light.crop((left, top, right, bottom)), (x + left, y + top))
 
 
 def build_menu(pystray, ctl: TrayController):
@@ -385,6 +413,16 @@ def run_tray(ctl: TrayController, poll_s: float = 3.0) -> None:
                         build_menu(pystray, ctl))
     stop = threading.Event()
 
+    shown = {"segs": None, "pulse": ctl.cfg.mcp.pulse}  # what the icon shows; pulse() redraws its glow
+
+    def pulse() -> None:
+        frame = 0
+        while not stop.wait(0.5):
+            segs = shown["segs"]
+            if segs and any(lit for _, lit in segs) and shown["pulse"]:
+                frame = (frame + 1) % len(PULSE)
+                icon.icon = _icon_image(segs, unsloth, PULSE[frame])
+
     def poll() -> None:
         last, prev, first = None, None, True
         while not stop.is_set():
@@ -398,10 +436,12 @@ def run_tray(ctl: TrayController, poll_s: float = 3.0) -> None:
                     except Exception as exc:  # noqa: BLE001  a toast must never stop the polling
                         _report(f"toast failed: {exc}")
             prev, first = st, False
-            _, segs = light_segments(st, colours)
+            _, segs = light_segments(st, (st or {}).get("gpu_colors") or colours)  # panel picks win
             if segs != last:
                 icon.icon = _icon_image(segs, unsloth)
-                last = segs
+                last = shown["segs"] = segs
+            if st and isinstance(st.get("pulse"), bool):
+                shown["pulse"] = st["pulse"]  # switched in the panel
             icon.title = summary(st)[:127]  # Windows tooltips are limited to 128 chars
             stop.wait(poll_s)
 
@@ -409,6 +449,7 @@ def run_tray(ctl: TrayController, poll_s: float = 3.0) -> None:
         ic.visible = True
         diag.event("tray.visible")
         threading.Thread(target=poll, daemon=True).start()
+        threading.Thread(target=pulse, daemon=True).start()
 
     try:
         icon.run(setup=setup)
