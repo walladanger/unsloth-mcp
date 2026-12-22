@@ -104,13 +104,13 @@ def test_measure_never_downloads(tmp_path: Path):
     assert rep["results"] == [] and "never downloads" in text
 
 
-def test_measure_with_all_three_gpus(tmp_path: Path):
-    # --gpus and --tensor-split change this run only; the 4070 joins the 3090s
+def test_measure_on_the_4070_alone(tmp_path: Path):
+    # --gpus changes this run only: a smaller model measured on the 4070 by itself
     cfg, env, used = setup(tmp_path)
-    _, rep = run(cfg, env, used, tmp_path, "--preset", "lean", "--gpus", "3090,4070",
-                 "--tensor-split", "24,24,9")
+    _, rep = run(cfg, env, used, tmp_path, "--preset", "lean", "--gpus", "4070",
+                 "--tensor-split", "")
     r = rep["results"][0]
-    assert r["loaded"] and sorted(r["before"]["gpu_indices"]) == [0, 1, 2]
-    assert "--tensor-split" in r["command"] and "24,24,9" in r["command"]
-    assert sorted(rep["free_now"]["gpu_indices"]) == [0, 1, 2]
+    assert r["loaded"] and r["before"]["gpu_indices"] == [0]  # the fake lists the 4070 as 0
+    assert "--tensor-split" not in r["command"]
+    assert rep["free_now"]["gpu_indices"] == [0]
     assert 'gpus = ["3090"]' in cfg.read_text()  # config.toml untouched

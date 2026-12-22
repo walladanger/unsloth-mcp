@@ -83,9 +83,10 @@ suggested `min_free_vram_gb` and `min_free_ram_gb` values (what the load used pl
 VRAM and 2 GB of RAM of headroom) and saves a JSON report in `~/.unsloth-mcp/`.
 
 - `unsloth-mcp measure --preset full` tests one preset.
-- `unsloth-mcp measure --gpus 3090,4070 --tensor-split 24,24,9` tests all three GPUs for this
-  run only (config.toml is not changed). The split gives the 4070 less, since it also drives
-  the displays.
+- `unsloth-mcp measure --gpus 4070 --model <a smaller model>` measures a model on the 4070 on
+  its own, for this run only (config.toml is not changed). `--tensor-split` sets the share per
+  GPU the same way. Don't split one model across the 3090s and the 4070: the 4070 is on a
+  PCIe x1 slot, so it would slow the whole model down.
 - `--model` takes a name from the list. MTP heads and DFlash drafts (`mtp-*`, `dflash-*`,
   `*-DFlash2-*`) are marked as helpers and never picked by a partial name, and the same
   file in two folders counts once.

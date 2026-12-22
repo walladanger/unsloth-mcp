@@ -28,9 +28,9 @@ def measure_main(argv: list[str]) -> int:
     ap.add_argument("--preset", action="append", dest="presets",
                     help="Preset to test (repeat for more). Default: every preset, in order.")
     ap.add_argument("--model", help="Model name or path (default: [defaults] model)")
-    ap.add_argument("--gpus", help="GPUs for this run only, by number or name, e.g. 0,1,2 or "
-                                   "3090,4070 (default: [defaults] gpus)")
-    ap.add_argument("--tensor-split", help="Share of the model per GPU for this run, e.g. 24,24,9")
+    ap.add_argument("--gpus", help="GPUs for this run only, by number or name, e.g. 4070 to "
+                                   "measure a small model there (default: [defaults] gpus)")
+    ap.add_argument("--tensor-split", help="Share of the model per GPU for this run, e.g. 1,1")
     ap.add_argument("--max-tokens", type=int, default=256, help="Length of the timed reply")
     ap.add_argument("--report-dir", help="Where to save the JSON report (default ~/.unsloth-mcp)")
     ap.add_argument("--scan-only", action="store_true",
