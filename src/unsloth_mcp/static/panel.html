@@ -57,14 +57,16 @@
       <h2>Load models</h2>
       <div class="modes" role="radiogroup" aria-label="How to load">
         <button type="button" role="radio" data-mode="one">One model on one GPU</button>
-        <button type="button" role="radio" data-mode="split">One model across both 3090s</button>
+        <button type="button" role="radio" data-mode="split">One model across several GPUs</button>
         <button type="button" role="radio" data-mode="each">A separate model on each GPU</button>
       </div>
       <p class="muted small" id="modeHelp"></p>
       <div id="singleForm">
-        <div id="gpuPick" role="radiogroup" aria-label="GPU"></div>
-        <label class="lbl" for="model">Model</label>
+        <div id="gpuPick" role="group" aria-label="GPUs"></div>
+        <div class="lblrow"><label class="lbl" for="model">Model</label>
+          <button type="button" class="link" id="autoPick">Pick the GPUs for this model</button></div>
         <select id="model"></select>
+        <p class="fit-note" id="fitNote" role="status"></p>
         <label class="lbl" for="preset">Preset</label>
         <select id="preset"></select>
         <details class="more"><summary>More options</summary>

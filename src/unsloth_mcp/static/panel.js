@@ -234,7 +234,7 @@ function render(s) {
     ps.append(none);
     ps.value = s.defaults.preset;
     ps.dataset.default = s.defaults.preset ?? "auto";
-    loader(st.gpus || [], s.models.models, s.defaults.gpus || []);
+    loader(st.gpus || [], s.models.models, s.defaults.gpus || [], s.defaults.model);
     firstLoad = false;
   }
 
@@ -283,36 +283,89 @@ refresh();
 setInterval(refresh, 3000);
 
 // ---- Load models: one card, three ways to load ---------------------------------------
-// one:   a model on a single GPU (any card, the 4070 included)
-// split: one big model spread across both 3090s (never the 4070: it sits on PCIe x1)
+// one:   a model on a single GPU
+// split: one model spread across the ticked GPUs (a slow-slot card only when ticked by hand)
 // each:  a separate model on each ticked GPU, each on its own port
-const SLOW = /4070/;
+// Every model in the lists is graded for the chosen cards with Unsloth Studio's rule (/api/fit).
 const short = (g) => `GPU ${g.index} · ${g.name.replace(/^NVIDIA (GeForce )?/, "")}`;
+const isSlow = (g) => Number.isInteger(g.link_width) && g.link_width > 0 && g.link_width <= 4;
 const HELP = {
-  one: "Pick a GPU and a model. Good for a smaller model, or the 4070 on its own.",
-  split: "One large model spread over both 3090s, for the biggest models and the longest context.",
+  one: "Pick a GPU and a model. The list shows what fits on that card.",
+  split: "Tick the GPUs to spread one model over. The list shows what fits on them together.",
   each: "Tick the GPUs you want. Each runs its own model on its own port; nothing is split.",
 };
-async function loader(cards, models, defaults) {
-  const fast = cards.filter((g) => !SLOW.test(g.name));
+const GRADE = { fits: "fits", tight: "tight fit", partial: "spills to RAM", oom: "too big" };
+const fitCache = {};
+async function gradesFor(indices) {
+  const key = indices.join(",");
+  if (!key) return {};
+  if (!fitCache[key]) {
+    fitCache[key] = api("/api/fit?gpus=" + encodeURIComponent(key))
+      .then((r) => Object.fromEntries((r.grade || []).map((x) => [x.path, x])))
+      .catch(() => ({}));
+  }
+  return fitCache[key];
+}
+function labelOptions(select, models, grades) {
+  for (const op of select.options) {
+    const m = models.find((x) => x.path === op.value);
+    if (!m) continue;
+    const g = grades[m.path];
+    op.textContent = `${m.name} · ${m.size_gb} GB` + (g ? ` · ${GRADE[g.grade]}` : "");
+  }
+}
+
+async function loader(cards, models, defaults, defaultModel) {
+  for (const k of Object.keys(fitCache)) delete fitCache[k];  // memory changes between refreshes
+  const fast = cards.filter((g) => !isSlow(g));
+  const usable = models.filter((m) => !m.helper);
+  const defModel = usable.find((m) => m.name.toLowerCase().includes(String(defaultModel || "").toLowerCase()));
   let last = [];
   try { last = (await api("/api/triple/last")).assignments || []; } catch (e) {}
   let mode = localStorage.getItem("loadMode") || "split";
-  if (mode === "split" && fast.length < 2) mode = "one";
+  if (mode === "split" && cards.length < 2) mode = "one";
+  const pick = $("gpuPick"), note = $("fitNote"), sel = $("model");
+  const ticked = { one: [], split: fast.map((g) => String(g.index)) };
+  ticked.one = [String((fast[0] || cards[0] || {}).index ?? "")];
 
-  // "one": a radio per GPU
-  const pick = $("gpuPick");
-  pick.replaceChildren();
-  cards.forEach((g, n) => {
-    const lab = el("label", "gpu-tick");
-    const r = document.createElement("input");
-    r.type = "radio"; r.name = "oneGpu"; r.value = String(g.index); r.checked = n === 0;
-    const dot = el("span", "dot");
-    dot.style.background = gpuColors[String(g.index)] || "var(--mute)";
-    lab.append(r, dot, document.createTextNode(" " + short(g)));
-    r.onchange = setLabel;
-    pick.append(lab);
-  });
+  function buildPick() {
+    pick.replaceChildren();
+    for (const g of cards) {
+      const lab = el("label", "gpu-tick");
+      const r = document.createElement("input");
+      r.type = mode === "one" ? "radio" : "checkbox";
+      r.name = "loadGpu"; r.value = String(g.index);
+      r.checked = ticked[mode].includes(r.value);
+      const dot = el("span", "dot");
+      dot.style.background = gpuColors[String(g.index)] || "var(--mute)";
+      const free = ((g.total_mib - g.used_mib) / 1024).toFixed(1);
+      lab.append(r, dot, document.createTextNode(` ${short(g)}`),
+                 el("span", "muted small", ` ${free} GB free${isSlow(g) ? ` · x${g.link_width} slot` : ""}`));
+      r.onchange = () => { ticked[mode] = picked(); update(); };
+      pick.append(lab);
+    }
+  }
+  const picked = () => [...pick.querySelectorAll("input:checked")].map((x) => x.value);
+  const pickedCards = () => cards.filter((g) => picked().includes(String(g.index)));
+
+  async function update() {
+    setLabel();
+    if (mode === "each") return;
+    const idx = picked();
+    const grades = await gradesFor(idx);
+    labelOptions(sel, usable, grades);
+    const chosenModel = usable.find((m) => m.path === sel.value) || defModel;
+    const d = sel.options[0];
+    if (d && !d.value && defModel) d.textContent = `Default: ${defModel.name}` + (grades[defModel.path] ? ` · ${GRADE[grades[defModel.path].grade]}` : "");
+    const g = chosenModel && grades[chosenModel.path];
+    const cs = pickedCards();
+    const mixed = cs.length > 1 && cs.some(isSlow) && !cs.every(isSlow);
+    note.className = "fit-note " + (g ? g.grade : "");
+    note.textContent = !idx.length ? "Tick at least one GPU."
+      : g ? `${GRADE[g.grade]}: needs about ${g.need_gb} GB, ${g.budget_gb} GB usable on the ticked cards. ${g.note}`
+      : "";
+    if (mixed) note.textContent += " (Test setup.)";
+  }
 
   // "each": a tick, model and context per GPU
   const rowsBox = $("tripleRows");
@@ -321,15 +374,16 @@ async function loader(cards, models, defaults) {
     const prev = last.find((a) => a.uuid === card.uuid);
     const use = document.createElement("input");
     use.type = "checkbox";
-    use.checked = prev ? true : !last.length && !SLOW.test(card.name) && index < 2;
+    use.checked = prev ? true : !last.length && !isSlow(card) && index < 2;
     const label = el("label", "pg-card");
     const dot = el("span", "dot");
     dot.style.background = gpuColors[String(card.index)] || "var(--mute)";
     label.append(use, dot, document.createTextNode(" " + short(card)));
     const model = document.createElement("select");
     model.add(new Option("Select local model", ""));
-    for (const m of models) if (!m.helper) model.add(new Option(`${m.name} · ${m.size_gb} GB`, m.path));
+    for (const m of usable) model.add(new Option(`${m.name} · ${m.size_gb} GB`, m.path));
     if (prev) model.value = prev.model;
+    gradesFor([String(card.index)]).then((g) => labelOptions(model, usable, g));
     const ctx = document.createElement("input");
     ctx.type = "number";
     ctx.value = String(prev?.context || 65536);
@@ -343,17 +397,22 @@ async function loader(cards, models, defaults) {
     return { use, read: () => ({ uuid: card.uuid, model: model.value, context: Number(ctx.value) }) };
   });
   const chosen = () => rows.filter((r) => r.use.checked).map((r) => r.read());
-  const oneGpu = () => cards.find((g) => String(g.index) === pick.querySelector("input:checked")?.value);
 
   const btn = $("loadBtn");
   function setLabel() {
     btn.disabled = false;
-    if (mode === "one") { const g = oneGpu(); btn.textContent = g ? `Load on ${short(g)}` : "Pick a GPU"; btn.disabled = !g; }
-    else if (mode === "split") { btn.textContent = "Load across both 3090s"; btn.disabled = fast.length < 2; }
-    else {
+    if (mode === "each") {
       const n = chosen().length;
       btn.textContent = n === 3 ? "Load all three" : n === 2 ? "Load two" : "Tick two or three GPUs";
       btn.disabled = n < 2;
+      return;
+    }
+    const cs = pickedCards();
+    if (mode === "one") { btn.textContent = cs[0] ? `Load on ${short(cs[0])}` : "Pick a GPU"; btn.disabled = !cs[0]; }
+    else {
+      btn.textContent = cs.length < 2 ? "Tick two or more GPUs"
+        : `Load across ${cs.map((g) => `GPU ${g.index}`).join(" + ")}`;
+      btn.disabled = cs.length < 2;
     }
   }
   function setMode(m) {
@@ -363,22 +422,39 @@ async function loader(cards, models, defaults) {
       const on = b.dataset.mode === m;
       b.classList.toggle("on", on);
       b.setAttribute("aria-checked", on ? "true" : "false");
-      if (b.dataset.mode === "split") b.disabled = fast.length < 2;
-      if (b.dataset.mode === "each") b.disabled = cards.length < 2;
+      if (b.dataset.mode !== "one") b.disabled = cards.length < 2;
     }
     $("modeHelp").textContent = HELP[m];
     $("singleForm").hidden = m === "each";
     $("eachForm").hidden = m !== "each";
-    pick.hidden = m !== "one";
-    $("instance").value = m === "one" ? `gpu-${"abc"[Number(oneGpu()?.index) || 0]}` : "main";
+    if (m !== "each") buildPick();
+    const first = pickedCards()[0];
+    $("instance").value = m === "one" ? `gpu-${"abc"[Number(first?.index) || 0]}` : "main";
     // one card gets the single-card preset; a split goes back to the usual default
     const ps = $("preset");
     if (m === "one" && [...ps.options].some((o) => o.value === "single")) ps.value = "single";
     else if (m === "split" && ps.value === "single") ps.value = ps.dataset.default ?? "auto";
-    setLabel();
+    update();
   }
   for (const b of document.querySelectorAll(".modes button")) b.onclick = () => setMode(b.dataset.mode);
-  pick.addEventListener("change", () => { if (mode === "one") $("instance").value = `gpu-${"abc"[Number(oneGpu()?.index) || 0]}`; });
+  pick.addEventListener("change", () => {
+    if (mode === "one") $("instance").value = `gpu-${"abc"[Number(pickedCards()[0]?.index) || 0]}`;
+  });
+  sel.onchange = update;
+
+  // model first: let the server choose the cards, like Unsloth Studio does
+  $("autoPick").onclick = async () => {
+    const m = usable.find((x) => x.path === sel.value) || defModel;
+    if (!m) { note.textContent = "Pick a model first."; return; }
+    try {
+      const r = (await api("/api/fit?model=" + encodeURIComponent(m.path))).pick;
+      const ids = r.gpus.map(String);
+      if (!ids.length) { note.textContent = r.why; return; }
+      ticked[ids.length > 1 ? "split" : "one"] = ids;
+      setMode(ids.length > 1 ? "split" : "one");
+      note.textContent = `${r.why} ${note.textContent}`;
+    } catch (e) { note.textContent = e.message; }
+  };
   setMode(mode);
 
   btn.onclick = async () => {
@@ -394,10 +470,15 @@ async function loader(cards, models, defaults) {
         msg.textContent = `${assignments.length} endpoints ready.`;
         return;
       }
+      const cs = pickedCards();
+      if (cs.length > 1 && cs.some(isSlow) && !cs.every(isSlow) &&
+          !confirm("This splits one model onto a card in a slow PCIe slot. It works, but loading and generation will be slower than the fast cards alone. Run it as a test?")) return;
       msg.textContent = "Starting…";
-      const gpus = mode === "one" ? [String(oneGpu().index)] : fast.map((g) => String(g.index));
-      const body = { instance: $("instance").value.trim() || "main", preset: $("preset").value, gpus };
-      if ($("model").value) body.model = $("model").value;
+      const body = { instance: $("instance").value.trim() || "main", preset: $("preset").value,
+                     gpus: cs.map((g) => String(g.index)) };
+      // three or more cards (or a mixed set): let llama.cpp split by each card's free memory
+      if (cs.length > 2 || cs.some(isSlow)) body.tensor_split = "";
+      if (sel.value) body.model = sel.value;
       if ($("ctx").value) body.context_length = parseInt($("ctx").value, 10);
       const r = await api("/api/load", body);
       msg.textContent = [r.preset_reason || (r.preset ? `Preset ${r.preset}.` : ""),

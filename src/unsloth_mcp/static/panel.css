@@ -222,8 +222,12 @@ pre{font:12px/1.45 var(--mono);background:var(--bg);border:1px solid var(--line)
 .modes button.on{border:2px solid var(--sel);background:var(--sel-bg);font-weight:600}
 #modeHelp{margin:0 0 8px}
 #gpuPick{display:flex;flex-direction:column;gap:6px;margin:4px 0 4px}
-#gpuPick[hidden]{display:none}
 #gpuPick .gpu-tick{display:flex;align-items:center;gap:8px;font-weight:600;cursor:pointer}
 #gpuPick input{width:16px;height:16px;min-height:0;padding:0;margin:0;flex:none;accent-color:var(--acc)}
 .more{margin-top:10px}
 .more summary{cursor:pointer;color:var(--mute);font-size:14px}
+.lblrow{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+button.link{background:none;border:0;padding:0;min-height:0;color:var(--acc-ink,var(--acc));font-size:13px;text-decoration:underline}
+.fit-note{font-size:13px;margin:6px 0 0;color:var(--mute);min-height:1em}
+.fit-note.fits{color:var(--ok)} .fit-note.tight,.fit-note.partial{color:var(--warn)} .fit-note.oom{color:var(--bad)}
+#gpuPick .small{font-weight:400}

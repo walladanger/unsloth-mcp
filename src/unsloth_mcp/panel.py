@@ -53,7 +53,8 @@ def _err(exc: Exception, code: int = 400) -> JSONResponse:
 
 
 LOAD_FIELDS = {"model", "instance", "preset", "context_length", "gpus", "cache_type_k",
-               "cache_type_v", "n_cpu_moe", "parallel", "mtp", "offload_engram", "wait_seconds"}
+               "cache_type_v", "n_cpu_moe", "parallel", "mtp", "offload_engram", "tensor_split",
+               "wait_seconds"}
 
 
 def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
@@ -104,6 +105,16 @@ def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
             })
         except Exception as exc:  # noqa: BLE001  shown in the panel
             return _err(exc, 500)
+
+    @mcp.custom_route("/api/fit", methods=["GET"], include_in_schema=False)
+    async def fit(request: Request) -> Response:
+        # ?gpus=0,1 grades every local model for those cards; ?model=<path> picks its cards
+        try:
+            q = request.query_params
+            gpus = [g for g in (q.get("gpus") or "").split(",") if g.strip()]
+            return JSONResponse(await ctl.fit(gpus or None, q.get("model") or None))
+        except Exception as exc:  # noqa: BLE001  shown in the panel
+            return _err(exc)
 
     @mcp.custom_route("/api/triple", methods=["POST"], include_in_schema=False)
     async def triple(request: Request) -> Response:
