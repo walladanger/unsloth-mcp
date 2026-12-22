@@ -343,7 +343,7 @@ def _icon_image(segments, unsloth: bool = False):
     d = ImageDraw.Draw(img)
     sticker_path = brand_file("sticker-96.png") if unsloth else None
     if sticker_path is not None:  # fetched with `unsloth-mcp get-unsloth-logo`
-        sticker = Image.open(sticker_path).convert("RGBA").resize((60, 60), Image.LANCZOS)
+        sticker = Image.open(sticker_path).convert("RGBA").resize((60, 60), Image.Resampling.LANCZOS)
         img.alpha_composite(sticker, (0, 0))
         size, gap = _BADGE[n]
         light, pad = _light(segments, size, gap)
