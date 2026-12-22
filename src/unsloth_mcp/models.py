@@ -16,6 +16,7 @@ class LocalModel:
     size_gb: float
     shards: int
     folder: str
+    helper: bool = False  # an MTP head or DFlash draft: loaded beside a model, not on its own
 
     def as_dict(self) -> dict:
         return {
@@ -24,6 +25,7 @@ class LocalModel:
             "size_gb": self.size_gb,
             "shards": self.shards,
             "folder": self.folder,
+            "helper": self.helper,
         }
 
 
@@ -31,6 +33,14 @@ def _is_aux(name: str) -> bool:
     # vision projectors and similar side files are not loadable on their own
     lower = name.lower()
     return lower.startswith("mmproj") or "-mmproj" in lower
+
+
+_HELPER = re.compile(r"(^|[-_.])(mtp|dflash\d*)([-_.]|$)", re.IGNORECASE)
+
+
+def is_helper(name: str) -> bool:
+    """Speculative-decoding side files (mtp-*, dflash-*, *-DFlash2-*), not standalone models."""
+    return bool(_HELPER.search(name))
 
 
 def scan_model_dirs(dirs: list[str], max_depth: int = 4) -> list[LocalModel]:
@@ -75,7 +85,20 @@ def scan_model_dirs(dirs: list[str], max_depth: int = 4) -> list[LocalModel]:
     out = sorted(found.values(), key=lambda m: m.name.lower())
     for m in out:
         m.size_gb = round(m.size_gb, 2)
+        m.helper = is_helper(m.name)
     return out
+
+
+def _unique(models: list[LocalModel]) -> list[LocalModel]:
+    """One entry per distinct model: the same file name and size in two folders
+    (e.g. a copy under lmstudio-community) counts once, keeping the shallowest path."""
+    best: dict[tuple[str, float], LocalModel] = {}
+    for m in models:
+        key = (m.name.lower(), m.size_gb)
+        cur = best.get(key)
+        if cur is None or (len(Path(m.path).parts), m.path) < (len(Path(cur.path).parts), cur.path):
+            best[key] = m
+    return sorted(best.values(), key=lambda m: m.name.lower())
 
 
 def resolve_model(spec: str, dirs: list[str]) -> str:
@@ -85,14 +108,17 @@ def resolve_model(spec: str, dirs: list[str]) -> str:
     """
     if Path(spec).is_file():
         return spec
-    models = scan_model_dirs(dirs)
-    exact = [m for m in models if m.name.lower() == spec.lower()]
+    models = _unique(scan_model_dirs(dirs))
+    want = spec.lower()
+    exact = [m for m in models if m.name.lower() == want]
     if len(exact) == 1:
         return exact[0].path
-    partial = [m for m in models if spec.lower() in m.name.lower()]
+    # helper files only match when named exactly
+    partial = [m for m in models if want in m.name.lower() and not m.helper]
     if len(partial) == 1:
         return partial[0].path
     if len(partial) > 1 and "/" not in spec:
-        names = ", ".join(m.name for m in partial)
-        raise ValueError(f"'{spec}' matches several local models: {names}")
+        names = "\n".join(f"  {m.name}  ({m.size_gb} GB)  {m.path}" for m in partial)
+        raise ValueError(f"'{spec}' matches {len(partial)} local models; name one exactly "
+                         f"(--model NAME, or [defaults] model in config.toml):\n{names}")
     return spec

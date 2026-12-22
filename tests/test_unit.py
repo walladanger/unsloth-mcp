@@ -173,3 +173,43 @@ def test_gpu_colors_config(tmp_path: Path):
         p.write_text(f"[mcp]\ngpu_colors = {bad}\n")
         with pytest.raises(ValueError, match="gpu_colors"):
             load_config(p)
+
+
+def _sparse(path: Path, gb: float) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "wb") as f:
+        f.truncate(int(gb * 1e9))
+
+
+def test_resolve_skips_helpers_and_duplicate_copies(tmp_path: Path):
+    # the layout `unsloth-mcp measure` found on the real PC (sizes in GB, sparse files)
+    from unsloth_mcp.models import resolve_model, scan_model_dirs
+    files = {
+        "Qwen4/dflash-Qwen4-35B-A3B-Q4_K_M.gguf": 0.24,
+        "Qwen4/qwen4-35b-a3b-q4_K_M.gguf": 36.08,
+        "Qwen4-35B-A3B-GGUF/mtp-Qwen4-35B-A3B-Q8_0.gguf": 2.01,
+        "Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-Q8_0-00001-of-00002.gguf": 30,
+        "Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-Q8_0-00002-of-00002.gguf": 29.99,
+        "lmstudio-community/Qwen4-35B-A3B-GGUF/mtp-Qwen4-35B-A3B-Q8_0.gguf": 2.01,
+        "lmstudio-community/Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-Q8_0-00001-of-00002.gguf": 30,
+        "lmstudio-community/Qwen4-35B-A3B-GGUF/Qwen4-35B-A3B-Q8_0-00002-of-00002.gguf": 29.99,
+        "Qwen4- Uncensored/mtp-Qwen4-35B-A3B-Uncensored-Q8_0.gguf": 2.02,
+        "Qwen3.8-27B-GGUF/Qwen3.8-27B-DFlash-Q8_0.gguf": 1.91,
+        "Qwen3.8-27B-GGUF/Qwen3.8-27B-Q8_0.gguf": 29.05,
+    }
+    for rel, gb in files.items():
+        _sparse(tmp_path / rel, gb)
+    dirs = [str(tmp_path)]
+    helpers = {m.name for m in scan_model_dirs(dirs) if m.helper}
+    assert helpers == {"dflash-Qwen4-35B-A3B-Q4_K_M", "mtp-Qwen4-35B-A3B-Q8_0",
+                       "mtp-Qwen4-35B-A3B-Uncensored-Q8_0", "Qwen3.8-27B-DFlash-Q8_0"}
+    q8 = str(tmp_path / "Qwen4-35B-A3B-GGUF" / "Qwen4-35B-A3B-Q8_0-00001-of-00002.gguf")
+    # the duplicate lmstudio-community copy no longer makes the exact name ambiguous
+    assert resolve_model("Qwen4-35B-A3B-Q8_0", dirs) == q8
+    assert resolve_model("Qwen3.8-27B", dirs).endswith("Qwen3.8-27B-Q8_0.gguf")  # DFlash skipped
+    # Q4 and Q8 are genuinely different models: say which, with sizes and paths
+    with pytest.raises(ValueError) as e:
+        resolve_model("Qwen4-35B-A3B", dirs)
+    msg = str(e.value)
+    assert "matches 2 local models" in msg and "mtp-" not in msg and "dflash" not in msg
+    assert "lmstudio-community" not in msg and "Qwen4-35B-A3B-Q8_0  (59.99 GB)" in msg
