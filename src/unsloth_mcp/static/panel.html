@@ -53,18 +53,28 @@
     </section>
   </div>
   <div class="col">
-    <section class="card">
-      <h2>Load a model</h2>
-      <label class="lbl" for="model">Model</label>
-      <select id="model"></select>
-      <label class="lbl" for="instance">Instance name</label><input id="instance" value="main">
-      <span class="lbl" id="gpusLbl">GPUs for this model (ticking two spreads one model across both)</span>
-      <div id="gpuPick" role="group" aria-labelledby="gpusLbl"></div>
-      <label class="lbl" for="preset">Preset</label>
-      <select id="preset"></select>
-      <label class="lbl" for="ctx">Context length (optional, overrides the preset)</label>
-      <input id="ctx" type="number" min="1024" step="1024" placeholder="e.g. 524288">
-      <button id="loadBtn" class="pri">Load model</button>
+    <section class="card" id="loader">
+      <h2>Load models</h2>
+      <div class="modes" role="radiogroup" aria-label="How to load">
+        <button type="button" role="radio" data-mode="one">One model on one GPU</button>
+        <button type="button" role="radio" data-mode="split">One model across both 3090s</button>
+        <button type="button" role="radio" data-mode="each">A separate model on each GPU</button>
+      </div>
+      <p class="muted small" id="modeHelp"></p>
+      <div id="singleForm">
+        <div id="gpuPick" role="radiogroup" aria-label="GPU"></div>
+        <label class="lbl" for="model">Model</label>
+        <select id="model"></select>
+        <label class="lbl" for="preset">Preset</label>
+        <select id="preset"></select>
+        <details class="more"><summary>More options</summary>
+          <label class="lbl" for="ctx">Context length (overrides the preset)</label>
+          <input id="ctx" type="number" min="1024" step="1024" placeholder="e.g. 524288">
+          <label class="lbl" for="instance">Instance name</label><input id="instance" value="main">
+        </details>
+      </div>
+      <div id="eachForm" hidden><div id="tripleRows"></div></div>
+      <button id="loadBtn" class="pri">Load</button>
       <div id="msg" class="muted" role="status"></div>
     </section>
     <section class="card">
@@ -73,13 +83,6 @@
     </section>
   </div>
   <div class="col">
-    <section class="card">
-      <h2>One model per GPU</h2>
-      <p class="muted small">Each ticked card runs its own model on its own port. No model is split across cards.</p>
-      <div id="tripleRows"></div>
-      <button class="pri" id="tripleLoad" disabled>Load two</button>
-      <p class="muted" role="status" id="tripleStatus"></p>
-    </section>
     <section class="card">
       <h2>Memory</h2>
       <div id="mem"><span class="muted">Loading…</span></div>

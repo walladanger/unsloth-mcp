@@ -82,10 +82,20 @@ also add more presets; "auto" checks them in file order. You can force one with
 `load_model(preset="full")` or from the panel, and any setting passed explicitly, such as
 `context_length`, overrides the preset.
 
+### Loading from the panel
+
+The panel's "Load models" card has three buttons for the three ways to load:
+
+- **One model on one GPU:** pick a card (any of them, the 4070 included) and a model. It
+  uses the `single` preset by default.
+- **One model across both 3090s:** one big model spread over the two 3090s, with the
+  presets above. The 4070 is never part of a split.
+- **A separate model on each GPU:** see below.
+
 ### One model per GPU
 
 Besides one big model over both 3090s, you can run a separate model on each card. In the
-panel's "One model per GPU" card, tick the GPUs (the two 3090s by default; the 4070 too if
+panel's "Load models" card, choose "A separate model on each GPU", tick the GPUs (the two 3090s by default; the 4070 too if
 you want a third model), pick a model and context for each, then Load two (or Load all
 three). Each model gets its own port, and the built-in `single` preset (64K context, q8 KV,
 no MTP) keeps the big-model presets off small models. The tray's "Load last

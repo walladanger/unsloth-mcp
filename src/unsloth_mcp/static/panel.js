@@ -58,34 +58,6 @@ function gpuTags(indices, gpus) {
     return el("span", "tag", g ? `GPU ${n} · ${g.name.replace(/^NVIDIA (GeForce )?/, "")}` : `GPU ${n}`);
   });
 }
-// ---- GPUs for "Load a model": one tick box per card ------------------------------
-const SLOW = /4070/;  // the 4070 sits on PCIe x1: it only ever runs a model of its own
-function gpuPicker(cards, defaults) {
-  const box = $("gpuPick");
-  box.replaceChildren();
-  if (!cards.length) { box.append(el("span", "muted", "nvidia-smi not found: the server picks the GPUs.")); return; }
-  const wanted = (g) => defaults.some((d) => String(d) === String(g.index) || g.name.includes(String(d)) || g.uuid === d);
-  for (const g of cards) {
-    const lab = el("label", "gpu-tick");
-    const cb = document.createElement("input");
-    cb.type = "checkbox";
-    cb.value = String(g.index);
-    cb.dataset.slow = SLOW.test(g.name) ? "1" : "";
-    cb.checked = defaults.length ? wanted(g) : !cb.dataset.slow;
-    const dot = el("span", "dot");
-    dot.style.background = gpuColors[String(g.index)] || "var(--mute)";
-    lab.append(cb, dot, document.createTextNode(` GPU ${g.index} · ${g.name.replace(/^NVIDIA (GeForce )?/, "")}`));
-    box.append(lab);
-    cb.onchange = () => {  // never one model across the 4070 and a 3090
-      if (!cb.checked) return;
-      for (const o of box.querySelectorAll("input")) if (o !== cb && o.dataset.slow !== cb.dataset.slow) o.checked = false;
-    };
-  }
-}
-function pickedGpus() {
-  return [...$("gpuPick").querySelectorAll("input:checked")].map((x) => x.value);
-}
-
 function clearLight(dot, cls) {
   dot.replaceChildren();
   dot.style.background = "";
@@ -261,8 +233,8 @@ function render(s) {
     none.value = "";
     ps.append(none);
     ps.value = s.defaults.preset;
-    gpuPicker(st.gpus || [], s.defaults.gpus || []);
-    perGpu(st.gpus || [], s.models.models);
+    ps.dataset.default = s.defaults.preset ?? "auto";
+    loader(st.gpus || [], s.models.models, s.defaults.gpus || []);
     firstLoad = false;
   }
 
@@ -284,57 +256,6 @@ function render(s) {
 }
 
 // ---- one model per GPU: two rows (one on each 3090) or three (plus the 4070) ----------
-async function perGpu(cards, models) {
-  const rowsBox = $("tripleRows"), button = $("tripleLoad"), status = $("tripleStatus");
-  if (cards.length < 2) { status.textContent = "Two or more NVIDIA GPUs needed."; return; }
-  let last = [];
-  try { last = (await api("/api/triple/last")).assignments || []; } catch (e) {}
-  const rows = cards.slice(0, 3).map((card, index) => {
-    const prev = last.find((a) => a.uuid === card.uuid);
-    const use = document.createElement("input");
-    use.type = "checkbox";
-    // default: the two 3090s; the 4070 only when it was used last time
-    use.checked = prev ? true : !last.length && !/4070/.test(card.name) && index < 2;
-    const label = el("label", "pg-card");
-    const dot = el("span", "dot");
-    dot.style.background = gpuColors[String(card.index)] || "var(--mute)";
-    label.append(use, dot, document.createTextNode(` GPU ${card.index} · ${card.name.replace(/^NVIDIA (GeForce )?/, "")}`));
-    const model = document.createElement("select");
-    model.add(new Option("Select local model", ""));
-    for (const m of models) if (!m.helper) model.add(new Option(`${m.name} · ${m.size_gb} GB`, m.path));
-    if (prev) model.value = prev.model;
-    const ctx = document.createElement("input");
-    ctx.type = "number";
-    ctx.value = String(prev?.context || 65536);
-    use.setAttribute("aria-label", `use GPU ${card.index}`);
-    model.setAttribute("aria-label", `GPU ${card.index} model`);
-    ctx.setAttribute("aria-label", `GPU ${card.index} context tokens`);
-    rowsBox.append(label, model, ctx);
-    const sync = () => { model.disabled = ctx.disabled = !use.checked; label.classList.toggle("off", !use.checked); };
-    use.onchange = () => { sync(); setLabel(); };
-    sync();
-    return { use, read: () => ({ uuid: card.uuid, model: model.value, context: Number(ctx.value) }) };
-  });
-  const chosen = () => rows.filter((r) => r.use.checked).map((r) => r.read());
-  const setLabel = () => {
-    const n = chosen().length;
-    button.textContent = n === 3 ? "Load all three" : n === 2 ? "Load two" : "Pick two or three GPUs";
-    button.disabled = n < 2;
-  };
-  setLabel();
-  button.onclick = async () => {
-    button.disabled = true;
-    const assignments = chosen();
-    try {
-      const plan = await api("/api/triple", { assignments, preview: true });
-      if (!confirm(`${plan.note} Start ${assignments.length} local models, one per GPU?`)) return;
-      status.textContent = "Starting in sequence. Check Loaded models for progress.";
-      await api("/api/triple", { assignments, preview: false });
-      status.textContent = `${assignments.length} endpoints ready.`;
-    } catch (error) { status.textContent = error.message; }
-    finally { setLabel(); refresh(); }
-  };
-}
 
 async function refresh() {
   try {
@@ -357,23 +278,131 @@ async function showLogs(name) {
   $("logBox").scrollIntoView({ behavior: "smooth" });
 }
 
-$("loadBtn").onclick = async () => {
-  const btn = $("loadBtn");
-  btn.disabled = true;
-  $("msg").textContent = "Starting…";
-  const body = { instance: $("instance").value.trim() || "main", preset: $("preset").value,
-                 gpus: pickedGpus() };
-  if ($("model").value) body.model = $("model").value;
-  if ($("ctx").value) body.context_length = parseInt($("ctx").value, 10);
-  try {
-    const r = await api("/api/load", body);
-    $("msg").textContent = [r.preset_reason || (r.preset ? `Preset ${r.preset}.` : ""),
-                            r.warning || "", r.error || "Loading. Watch Loaded models."]
-                           .filter(Boolean).join(" ");
-  } catch (e) { $("msg").textContent = e.message; }
-  btn.disabled = false;
-  refresh();
-};
 
 refresh();
 setInterval(refresh, 3000);
+
+// ---- Load models: one card, three ways to load ---------------------------------------
+// one:   a model on a single GPU (any card, the 4070 included)
+// split: one big model spread across both 3090s (never the 4070: it sits on PCIe x1)
+// each:  a separate model on each ticked GPU, each on its own port
+const SLOW = /4070/;
+const short = (g) => `GPU ${g.index} · ${g.name.replace(/^NVIDIA (GeForce )?/, "")}`;
+const HELP = {
+  one: "Pick a GPU and a model. Good for a smaller model, or the 4070 on its own.",
+  split: "One large model spread over both 3090s, for the biggest models and the longest context.",
+  each: "Tick the GPUs you want. Each runs its own model on its own port; nothing is split.",
+};
+async function loader(cards, models, defaults) {
+  const fast = cards.filter((g) => !SLOW.test(g.name));
+  let last = [];
+  try { last = (await api("/api/triple/last")).assignments || []; } catch (e) {}
+  let mode = localStorage.getItem("loadMode") || "split";
+  if (mode === "split" && fast.length < 2) mode = "one";
+
+  // "one": a radio per GPU
+  const pick = $("gpuPick");
+  pick.replaceChildren();
+  cards.forEach((g, n) => {
+    const lab = el("label", "gpu-tick");
+    const r = document.createElement("input");
+    r.type = "radio"; r.name = "oneGpu"; r.value = String(g.index); r.checked = n === 0;
+    const dot = el("span", "dot");
+    dot.style.background = gpuColors[String(g.index)] || "var(--mute)";
+    lab.append(r, dot, document.createTextNode(" " + short(g)));
+    r.onchange = setLabel;
+    pick.append(lab);
+  });
+
+  // "each": a tick, model and context per GPU
+  const rowsBox = $("tripleRows");
+  rowsBox.replaceChildren();
+  const rows = cards.slice(0, 3).map((card, index) => {
+    const prev = last.find((a) => a.uuid === card.uuid);
+    const use = document.createElement("input");
+    use.type = "checkbox";
+    use.checked = prev ? true : !last.length && !SLOW.test(card.name) && index < 2;
+    const label = el("label", "pg-card");
+    const dot = el("span", "dot");
+    dot.style.background = gpuColors[String(card.index)] || "var(--mute)";
+    label.append(use, dot, document.createTextNode(" " + short(card)));
+    const model = document.createElement("select");
+    model.add(new Option("Select local model", ""));
+    for (const m of models) if (!m.helper) model.add(new Option(`${m.name} · ${m.size_gb} GB`, m.path));
+    if (prev) model.value = prev.model;
+    const ctx = document.createElement("input");
+    ctx.type = "number";
+    ctx.value = String(prev?.context || 65536);
+    use.setAttribute("aria-label", `use GPU ${card.index}`);
+    model.setAttribute("aria-label", `GPU ${card.index} model`);
+    ctx.setAttribute("aria-label", `GPU ${card.index} context tokens`);
+    rowsBox.append(label, model, ctx);
+    const sync = () => { model.disabled = ctx.disabled = !use.checked; label.classList.toggle("off", !use.checked); };
+    use.onchange = () => { sync(); setLabel(); };
+    sync();
+    return { use, read: () => ({ uuid: card.uuid, model: model.value, context: Number(ctx.value) }) };
+  });
+  const chosen = () => rows.filter((r) => r.use.checked).map((r) => r.read());
+  const oneGpu = () => cards.find((g) => String(g.index) === pick.querySelector("input:checked")?.value);
+
+  const btn = $("loadBtn");
+  function setLabel() {
+    btn.disabled = false;
+    if (mode === "one") { const g = oneGpu(); btn.textContent = g ? `Load on ${short(g)}` : "Pick a GPU"; btn.disabled = !g; }
+    else if (mode === "split") { btn.textContent = "Load across both 3090s"; btn.disabled = fast.length < 2; }
+    else {
+      const n = chosen().length;
+      btn.textContent = n === 3 ? "Load all three" : n === 2 ? "Load two" : "Tick two or three GPUs";
+      btn.disabled = n < 2;
+    }
+  }
+  function setMode(m) {
+    mode = m;
+    localStorage.setItem("loadMode", m);
+    for (const b of document.querySelectorAll(".modes button")) {
+      const on = b.dataset.mode === m;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-checked", on ? "true" : "false");
+      if (b.dataset.mode === "split") b.disabled = fast.length < 2;
+      if (b.dataset.mode === "each") b.disabled = cards.length < 2;
+    }
+    $("modeHelp").textContent = HELP[m];
+    $("singleForm").hidden = m === "each";
+    $("eachForm").hidden = m !== "each";
+    pick.hidden = m !== "one";
+    $("instance").value = m === "one" ? `gpu-${"abc"[Number(oneGpu()?.index) || 0]}` : "main";
+    // one card gets the single-card preset; a split goes back to the usual default
+    const ps = $("preset");
+    if (m === "one" && [...ps.options].some((o) => o.value === "single")) ps.value = "single";
+    else if (m === "split" && ps.value === "single") ps.value = ps.dataset.default ?? "auto";
+    setLabel();
+  }
+  for (const b of document.querySelectorAll(".modes button")) b.onclick = () => setMode(b.dataset.mode);
+  pick.addEventListener("change", () => { if (mode === "one") $("instance").value = `gpu-${"abc"[Number(oneGpu()?.index) || 0]}`; });
+  setMode(mode);
+
+  btn.onclick = async () => {
+    btn.disabled = true;
+    const msg = $("msg");
+    try {
+      if (mode === "each") {
+        const assignments = chosen();
+        const plan = await api("/api/triple", { assignments, preview: true });
+        if (!confirm(`${plan.note} Start ${assignments.length} local models, one per GPU?`)) return;
+        msg.textContent = "Starting in sequence. Check Loaded models for progress.";
+        await api("/api/triple", { assignments, preview: false });
+        msg.textContent = `${assignments.length} endpoints ready.`;
+        return;
+      }
+      msg.textContent = "Starting…";
+      const gpus = mode === "one" ? [String(oneGpu().index)] : fast.map((g) => String(g.index));
+      const body = { instance: $("instance").value.trim() || "main", preset: $("preset").value, gpus };
+      if ($("model").value) body.model = $("model").value;
+      if ($("ctx").value) body.context_length = parseInt($("ctx").value, 10);
+      const r = await api("/api/load", body);
+      msg.textContent = [r.preset_reason || (r.preset ? `Preset ${r.preset}.` : ""),
+                         r.warning || "", r.error || "Loading. Watch Loaded models."].filter(Boolean).join(" ");
+    } catch (e) { msg.textContent = e.message; }
+    finally { setLabel(); refresh(); }
+  };
+}

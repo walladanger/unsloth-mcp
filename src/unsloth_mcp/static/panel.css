@@ -217,6 +217,13 @@ pre{font:12px/1.45 var(--mono);background:var(--bg);border:1px solid var(--line)
 #tripleRows .pg-card{justify-content:flex-start}
 #tripleRows .pg-card input[type=checkbox]{width:16px;height:16px;min-height:0;padding:0;margin:0;flex:none;accent-color:var(--acc)}
 
-#gpuPick{display:flex;flex-direction:column;gap:6px;margin:4px 0 10px}
-#gpuPick .gpu-tick{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}
-#gpuPick input{width:16px;height:16px;margin:0;flex:none}
+.modes{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:4px 0 8px}
+.modes button{font-size:13px;line-height:1.25;padding:8px 6px;min-height:52px;text-align:center}
+.modes button.on{border:2px solid var(--sel);background:var(--sel-bg);font-weight:600}
+#modeHelp{margin:0 0 8px}
+#gpuPick{display:flex;flex-direction:column;gap:6px;margin:4px 0 4px}
+#gpuPick[hidden]{display:none}
+#gpuPick .gpu-tick{display:flex;align-items:center;gap:8px;font-weight:600;cursor:pointer}
+#gpuPick input{width:16px;height:16px;min-height:0;padding:0;margin:0;flex:none;accent-color:var(--acc)}
+.more{margin-top:10px}
+.more summary{cursor:pointer;color:var(--mute);font-size:14px}
