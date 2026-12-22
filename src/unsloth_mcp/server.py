@@ -18,6 +18,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from . import diagnostics as diag
 from . import fit as fitmod
+from . import online
 from .config import Config
 from .coding import coding_system
 from .models import resolve_model, scan_model_dirs
@@ -117,6 +118,23 @@ class EngineManager:
 
 
 LAST_PROFILE = Path.home() / ".unsloth-mcp" / "per_gpu_last.json"
+SPEED_LOG = Path.home() / ".unsloth-mcp" / "speed_log.jsonl"
+SPEED_PROMPT = ("Write a detailed, step-by-step explanation of how a hash map works, including "
+                "hashing, collisions, resizing and the cost of each operation. Use plain prose.")
+
+
+def read_speed_log(limit: int = 50) -> list[dict]:
+    try:
+        lines = SPEED_LOG.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    out = []
+    for line in lines[-limit:]:
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            continue
+    return list(reversed(out))
 
 
 def save_last_profile(assignments: list[dict]) -> None:
@@ -143,6 +161,7 @@ class Controller:
         self.cfg = cfg
         self.mgr = EngineManager(cfg)
         self._mutation = anyio.Lock()
+        self.downloads = online.Downloader()
 
     def default_opts(self, model: str) -> LoadOptions:
         d = self.cfg.defaults
@@ -234,6 +253,108 @@ class Controller:
             return {"instance": instance, "lines": [], "note": "No such instance."}
         return {"instance": instance, "log_file": sup.log_path,
                 "lines": sup.logs(max(1, min(lines, 2000)))}
+
+    # ---- online models -----------------------------------------------------------------
+    def _online_on(self) -> None:
+        if not self.cfg.online.enabled:
+            raise ValueError("Online models are turned off ([online] enabled = false).")
+
+    async def online_models(self, query: str = "", limit: int = 30) -> dict[str, Any]:
+        self._online_on()
+        repos = await anyio.to_thread.run_sync(
+            functools.partial(online.search, query, self.cfg.online.authors, limit))
+        return {"authors": self.cfg.online.authors, "query": query, "repos": repos}
+
+    async def online_quants(self, repo: str, gpus: list[str] | None = None) -> dict[str, Any]:
+        """Every quant in a repo, graded for the chosen cards and with the cards it would pick."""
+        self._online_on()
+        online.check_repo(repo, self.cfg.online.authors)
+        quants = await anyio.to_thread.run_sync(online.repo_quants, repo)
+        cards = await anyio.to_thread.run_sync(list_gpus) or []
+        ram = (await anyio.to_thread.run_sync(free_memory, []))["free_ram_gb"]
+        chosen_idx = resolve_gpus(list(gpus or []), cards) if gpus else []
+        chosen = [g for g in cards if g["index"] in chosen_idx]
+        local = {(m["name"].lower(), round(m["size_gb"], 1))
+                 for m in (await self.models())["models"]}
+        out = []
+        for q in quants:
+            row = q.as_dict()
+            row.pop("files")
+            stem = (q.files[0]["path"].rsplit("/", 1)[-1][:-5] if q.files else "")
+            stem = online._SHARD.sub(r"\g<stem>", stem)
+            row["local"] = (stem.lower(), round(q.size / 1e9, 1)) in local
+            if not q.helper:
+                row["pick"] = fitmod.pick_cards(q.size, cards, ram)
+                if chosen:
+                    row["grade"] = fitmod.grade(q.size, chosen, ram).as_dict()
+            out.append(row)
+        order = {g: n for n, g in enumerate(fitmod.GRADES)}
+        if chosen:  # best fits first, then the largest (highest quality) of each grade
+            out.sort(key=lambda r: (r["helper"], order[r.get("grade", {}).get("grade", "oom")],
+                                    -r["size_gb"]))
+        return {"repo": repo, "chosen": chosen_idx, "free_ram_gb": ram, "quants": out}
+
+    async def plan_download(self, repo: str, quant: str, folder: str | None = None) -> dict:
+        self._online_on()
+        online.check_repo(repo, self.cfg.online.authors)
+        plan = await anyio.to_thread.run_sync(
+            functools.partial(online.plan_download, repo, quant, folder or "", self.cfg.model_dirs))
+        return {k: v for k, v in plan.items() if k != "file_list"}
+
+    async def start_download(self, repo: str, quant: str, folder: str | None,
+                             confirm_bytes: int) -> dict:
+        self._online_on()
+        online.check_repo(repo, self.cfg.online.authors)
+        plan = await anyio.to_thread.run_sync(
+            functools.partial(online.plan_download, repo, quant, folder or "", self.cfg.model_dirs))
+        return self.downloads.start(plan, confirm_bytes)
+
+    # ---- speed -----------------------------------------------------------------------
+    async def speed_test(self, instance: str = "main", max_tokens: int = 256) -> dict[str, Any]:
+        """Time one fixed request on a loaded model and add it to the speed log."""
+        sup = self.mgr.get(instance)
+        st = await anyio.to_thread.run_sync(sup.status)
+        if st["state"] not in ("ready", "external"):
+            raise ValueError(f"'{instance}' is {st['state']}; wait until it is ready.")
+        body = {"messages": [{"role": "user", "content": SPEED_PROMPT}],
+                "max_tokens": max(16, min(int(max_tokens), 2048)), "temperature": 0,
+                "stream": False, "chat_template_kwargs": {"enable_thinking": False}}
+        t0 = time.time()
+        data = await self.post(instance, "/v1/chat/completions", body)
+        seconds = time.time() - t0
+        usage = data.get("usage") or {}
+        timings = data.get("timings") or {}
+        gen = timings.get("predicted_per_second")
+        source = "engine"
+        if not gen:
+            gen = (usage.get("completion_tokens") or 0) / seconds if seconds else 0
+            source = "wall clock (includes prompt time)"
+        cards = {g["index"]: g for g in (await anyio.to_thread.run_sync(list_gpus) or [])}
+        opts = st.get("load_options") or {}
+        idx = st.get("gpu_indices") or []
+        row = {
+            "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "instance": instance,
+            "model": Path(str(opts.get("model") or "")).name or (st["served_models"] or ["?"])[0],
+            "gpus": [{"index": i, "name": fitmod.short_name(cards[i]["name"]) if i in cards else "?",
+                      "slow": fitmod.is_slow(cards[i]) if i in cards else False} for i in idx],
+            "tensor_split": opts.get("tensor_split") or "",
+            "context_length": opts.get("context_length"),
+            "generated_tokens": usage.get("completion_tokens") or timings.get("predicted_n"),
+            "gen_tokens_per_s": round(float(gen), 1),
+            "prompt_tokens_per_s": round(float(timings["prompt_per_second"]), 1)
+            if timings.get("prompt_per_second") else None,
+            "seconds": round(seconds, 2),
+            "source": source,
+        }
+        try:
+            SPEED_LOG.parent.mkdir(parents=True, exist_ok=True)
+            with SPEED_LOG.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(row) + "\n")
+        except OSError as exc:
+            diag.event("speed.save_failed", error=exc)
+        diag.event("speed.test", tps=row["gen_tokens_per_s"], gpu_count=len(idx))
+        return {**row, "history": read_speed_log(20)}
 
     # ---- change --------------------------------------------------------------------
     async def load(self, **kwargs: Any) -> dict[str, Any]:
@@ -411,6 +532,52 @@ def build_server(cfg: Config) -> tuple[MCPServer, Controller]:
         to get the cards it should go on (the fewest fast cards that hold it). Cards on a slow
         PCIe slot (x4 or narrower) are flagged and never picked alongside faster ones."""
         return await ctl.fit(gpus, model)
+
+    @mcp.tool()
+    @user_errors
+    async def list_online_models(query: str = "", repo: str | None = None,
+                                 gpus: list[str] | None = None) -> dict[str, Any]:
+        """Unsloth's GGUF models on Hugging Face. Without `repo`: repos matching `query`, most
+        downloaded first. With `repo` (e.g. "unsloth/Qwen3-8B-GGUF"): each quant's size, whether
+        it is already local, the cards it would go on, and with `gpus`, how it fits those cards."""
+        if repo:
+            return await ctl.online_quants(repo, gpus)
+        return await ctl.online_models(query)
+
+    @mcp.tool()
+    @user_errors
+    async def download_model(repo: str, quant: str, folder: str | None = None,
+                             confirm_bytes: int | None = None) -> dict[str, Any]:
+        """Plan (or start) downloading one quant of an online model into a model folder.
+
+        Without confirm_bytes this only returns the plan: size, destination, free disk space.
+        Show that plan to the user. Starting needs confirm_bytes equal to the plan's size_bytes
+        and [online] allow_agent_downloads = true; otherwise the user starts it in the control
+        panel. Progress: download_status."""
+        if confirm_bytes is None:
+            return {"plan": await ctl.plan_download(repo, quant, folder),
+                    "next": "Show this to the user. They can start it in the control panel"
+                            + (", or call again with confirm_bytes = size_bytes once they agree."
+                               if cfg.online.allow_agent_downloads else ".")}
+        if not cfg.online.allow_agent_downloads:
+            raise ValueError("Agents can't start downloads here ([online] allow_agent_downloads "
+                             "is off). Ask the user to start it in the control panel.")
+        return await ctl.start_download(repo, quant, folder, confirm_bytes)
+
+    @mcp.tool()
+    @user_errors
+    async def download_status(cancel: bool = False) -> dict[str, Any]:
+        """Progress of the current or last model download; cancel=true stops it (the partial
+        file is kept and the next download of the same quant resumes it)."""
+        return ctl.downloads.cancel() if cancel else ctl.downloads.status()
+
+    @mcp.tool()
+    @user_errors
+    async def speed_test(instance: str = "main", max_tokens: int = 256) -> dict[str, Any]:
+        """Measure a loaded model's generation speed (tokens per second) with a fixed prompt,
+        and log it with its GPUs, so splits (e.g. two 3090s vs a three-card test) can be
+        compared. Returns this result and recent ones."""
+        return await ctl.speed_test(instance, max_tokens)
 
     @mcp.tool()
     @user_errors

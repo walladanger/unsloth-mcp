@@ -87,6 +87,7 @@ class H(BaseHTTPRequestHandler):
                                              "chat_template_kwargs", {}).get("enable_thinking") else None},
                              "finish_reason": "stop"}],
                 "usage": {"prompt_tokens": 3, "completion_tokens": 2, "ctx": args.c, "port": args.port},
+                "timings": {"predicted_n": 2, "predicted_per_second": 123.4, "prompt_per_second": 999.5},
             })
         if self.path == "/v1/completions":
             return self._send(200, {"choices": [{"text": req["prompt"] + " world", "finish_reason": "stop"}],

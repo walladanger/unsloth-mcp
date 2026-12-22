@@ -85,7 +85,9 @@ n_cpu_moe = 4
         brand = tmp_path / "brand"  # stands in for a fetched Unsloth logo
         brand.mkdir()
         (brand / "sticker-96.png").write_bytes(b"\x89PNG fake")
-        env = dict(os.environ, UNSLOTH_MCP_BRAND_DIR=str(brand))
+        home = tmp_path / "home"  # speed log and colours stay out of the real home folder
+        home.mkdir()
+        env = dict(os.environ, UNSLOTH_MCP_BRAND_DIR=str(brand), HOME=str(home), USERPROFILE=str(home))
         proc = subprocess.Popen([sys.executable, str(FAKE_MCP), str(used),
                                  "--config", str(cfg)],
                                 stdout=log, stderr=subprocess.STDOUT, env=env)
@@ -172,6 +174,16 @@ def test_full_flow(server):
                     psutil.Process(engine_pid).status() == psutil.STATUS_ZOMBIE
                 c2 = await call(s, "chat", prompt="x")
                 assert c2["usage"]["ctx"] == 8192
+
+                sp = await call(s, "speed_test")
+                assert sp["gen_tokens_per_s"] == 123.4 and sp["prompt_tokens_per_s"] == 999.5
+                assert [g["index"] for g in sp["gpus"]] == [1, 2] and sp["context_length"] == 8192
+                assert len(sp["history"]) == 1 and sp["source"] == "engine"
+
+                # agents can plan a download but not start one unless the config allows it
+                res = await s.call_tool("download_model", {"repo": "unsloth/X-GGUF", "quant": "Q4_K_M",
+                                                           "confirm_bytes": 1})
+                assert res.is_error and "control panel" in res.content[0].text
 
                 logs = await call(s, "get_logs", lines=50)
                 assert any("fake engine args" in line for line in logs["lines"])

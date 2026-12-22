@@ -220,7 +220,7 @@ pre{font:12px/1.45 var(--mono);background:var(--bg);border:1px solid var(--line)
 #tripleRows .pg-card.off{color:var(--mute)}
 #tripleRows select,#tripleRows input[type=number]{width:100%}
 #tripleRows .pg-card{justify-content:flex-start}
-#tripleRows .pg-card input[type=checkbox]{width:16px;height:16px;min-height:0;padding:0;margin:0;flex:none;accent-color:var(--acc)}
+#tripleRows .pg-card input[type=checkbox]{width:13px;height:13px;min-height:0;padding:0;margin:0;flex:none;accent-color:var(--acc)}
 
 .modes{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:4px 0 8px}
 .modes button{font-size:13px;line-height:1.25;padding:8px 6px;min-height:52px;text-align:center}
@@ -247,4 +247,28 @@ button.link{background:none;border:0;padding:0;min-height:0;color:var(--acc-ink,
 .swatches button{width:26px;height:26px;min-height:0;padding:0;border-radius:50%;border:2px solid var(--line)}
 .swatches button:hover{transform:scale(1.12)}
 #lights .row2{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px}
-input[type=checkbox],input[type=radio]{width:16px;height:16px;min-height:0;padding:0;margin:0 6px 0 0;vertical-align:middle;accent-color:var(--acc)}
+input[type=checkbox],input[type=radio]{width:13px;height:13px;min-height:0;padding:0;margin:0 6px 0 0;vertical-align:middle;accent-color:var(--acc)}
+
+/* online models, downloads and speed results */
+#onlineForm input{flex:1;min-width:0}
+.repo-list{display:flex;flex-direction:column;gap:2px;margin:8px 0;max-height:16rem;overflow:auto}
+.repo-list button{display:flex;justify-content:space-between;gap:8px;text-align:left;min-height:30px;padding:4px 10px;font-size:14px;background:transparent;border:1px solid transparent}
+.repo-list button:hover,.repo-list button.on{border-color:var(--line);background:var(--panel2)}
+table.grid{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}
+table.grid th{text-align:left;font-weight:600;color:var(--mute);padding:4px 6px;border-bottom:1px solid var(--line)}
+table.grid td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
+table.grid td.num{text-align:right;font-variant-numeric:tabular-nums}
+table.grid button{min-height:26px;padding:2px 10px;font-size:13px}
+table.grid tr.helper td{color:var(--mute)}
+.dl-box{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-top:10px}
+.dl-box .row2{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.speed-gpus{display:inline-flex;gap:4px 10px;align-items:center;flex-wrap:wrap}
+.speed-gpu{display:inline-flex;gap:4px;align-items:center;white-space:nowrap}
+.speed-best td{font-weight:600}
+.quant-wrap{max-height:26rem;overflow:auto;margin-top:4px}
+.quant-wrap th{position:sticky;top:0;background:var(--panel)}
+table.grid .nowrap{white-space:nowrap}
+/* cards scrolled into view stop below the sticky top bar instead of under it */
+.card{scroll-margin-top:84px}
+/* GPU picks in Load models: smaller ticks and dots than the status lights */
+#tripleRows .pg-card .dot,#gpuPick .gpu-tick .dot{width:10px;height:10px}

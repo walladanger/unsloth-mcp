@@ -76,7 +76,13 @@ panel_style = "smolagent"        # control panel look: smolagent, smolagent-ligh
 max_models = 3                   # models loaded at the same time (subject to available memory)
 # Status-light colour for each GPU, by nvidia-smi number (run nvidia-smi -L to see them).
 # The tray icon and the panel show a GPU's colour dimmed while a model loads on it, then
-# bright with a faint glow once it is ready. A model on both GPUs shows both, as halves.
+# bright with a faint glow once it is ready. A model on several GPUs shows one dot for each.
 # GPUs not listed keep the plain look. Failed stays red, nothing loaded grey.
 gpu_colors = { "0" = "#22D3EE", "1" = "#A78BFA", "2" = "#F87171" }
 notifications = true             # tray toasts: loading, ready, failed, unloaded, server down
+
+[online]
+enabled = true                   # list Unsloth's GGUFs on Hugging Face in the panel
+authors = ["unsloth"]            # whose GGUF repos to list and allow downloading
+allow_agent_downloads = false    # true: MCP clients may start a download (after a size check);
+                                 # false: they only plan one, and you start it in the panel

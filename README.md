@@ -104,6 +104,34 @@ eyedropper (Chrome or Edge) that picks any pixel on the screen. Colours you save
 in `~/.unsloth-mcp/gpu_colors.json` and override `[mcp] gpu_colors`; the same card switches the
 lights' gentle pulse on or off (`[mcp] pulse`).
 
+### Online models
+
+The **Online models** card lists Unsloth's GGUF repos on Hugging Face, most downloaded first,
+with a search box. Click one to see every quant with its size, how it fits the GPUs ticked in
+"Load models" (or, with none ticked, where it fits best on this PC), and whether it is already
+on this PC. MTP and DFlash helper files are hidden behind a link.
+
+Nothing downloads until you confirm it. "Download…" first shows the size, the folder it saves
+to (`<model folder>/<repo name>/...`, one of `[models] dirs`) and the free space on that drive;
+the download starts only when you press the button with that size on it. One download runs at
+a time, each file is checked against Hugging Face's SHA-256, and a stopped download resumes
+from its partial file. Set `HF_TOKEN` for gated or private repos.
+
+MCP clients get `list_online_models`, `download_model` and `download_status`. By default
+`download_model` only returns the plan for the user to approve in the panel; set
+`[online] allow_agent_downloads = true` to let an agent start one itself (it must pass the
+plan's exact `size_bytes` as `confirm_bytes`). `[online] authors` sets whose repos are listed
+(default `["unsloth"]`), and `[online] enabled = false` turns the card off.
+
+### Speed tests
+
+"Speed test" on a loaded model sends one fixed prompt and records generation and prompt
+speed in tokens per second, from llama-server's own timings. Each result keeps the model, the
+GPUs (slow-slot cards marked), the split and the context, in `~/.unsloth-mcp/speed_log.jsonl`,
+and the **Speed results** card lists them with the fastest in bold. To see what the 4070 adds
+or costs in a three-card split, load the model on the two 3090s, run a speed test, then tick
+the 4070 too, load again and run another. MCP clients can use the `speed_test` tool.
+
 ### One model per GPU
 
 Besides one big model over both 3090s, you can run a separate model on each card. In the

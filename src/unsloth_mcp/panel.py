@@ -140,6 +140,59 @@ def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
         except Exception as exc:  # noqa: BLE001  shown in the panel
             return _err(exc)
 
+    @mcp.custom_route("/api/online", methods=["GET"], include_in_schema=False)
+    async def online_list(request: Request) -> Response:
+        # ?q=qwen lists repos; ?repo=unsloth/X-GGUF&gpus=0,1 lists its quants, graded
+        try:
+            q = request.query_params
+            if q.get("repo"):
+                gpus = [g for g in (q.get("gpus") or "").split(",") if g.strip()]
+                return JSONResponse(await ctl.online_quants(q["repo"], gpus or None))
+            return JSONResponse(await ctl.online_models(q.get("q") or ""))
+        except Exception as exc:  # noqa: BLE001  shown in the panel
+            return _err(exc)
+
+    @mcp.custom_route("/api/download", methods=["GET", "POST"], include_in_schema=False)
+    async def download(request: Request) -> Response:
+        # GET: progress. POST {repo, quant, folder}: the plan (size, folder, disk space).
+        # POST {..., confirm_bytes}: start it, once the user has confirmed that size.
+        # POST {cancel: true}: stop it.
+        if request.method == "GET":
+            return JSONResponse({**ctl.downloads.status(), "folders": ctl.cfg.model_dirs})
+        if not _same_origin(request):
+            return _err(PermissionError("Cross-site request refused."), 403)
+        try:
+            body = await _json_body(request)
+            if body.get("cancel"):
+                return JSONResponse(ctl.downloads.cancel())
+            repo, quant, folder = body.get("repo"), body.get("quant"), body.get("folder")
+            if not isinstance(repo, str) or not isinstance(quant, str):
+                raise ValueError("Give repo and quant.")
+            if "confirm_bytes" not in body:
+                return JSONResponse(await ctl.plan_download(repo, quant, folder))
+            confirm = body["confirm_bytes"]
+            if type(confirm) is not int:
+                raise ValueError("confirm_bytes must be the plan's size_bytes.")
+            diag.event("panel.download")
+            return JSONResponse(await ctl.start_download(repo, quant, folder, confirm))
+        except Exception as exc:  # noqa: BLE001  shown in the panel
+            return _err(exc)
+
+    @mcp.custom_route("/api/speed", methods=["GET", "POST"], include_in_schema=False)
+    async def speed(request: Request) -> Response:
+        # GET: recent speed results. POST {instance}: run a speed test on a loaded model.
+        from .server import read_speed_log  # server imports this module
+        if request.method == "GET":
+            return JSONResponse({"results": read_speed_log(50)})
+        if not _same_origin(request):
+            return _err(PermissionError("Cross-site request refused."), 403)
+        try:
+            body = await _json_body(request)
+            diag.event("panel.speed")
+            return JSONResponse(await ctl.speed_test(str(body.get("instance") or "main")))
+        except Exception as exc:  # noqa: BLE001  shown in the panel
+            return _err(exc)
+
     @mcp.custom_route("/api/triple", methods=["POST"], include_in_schema=False)
     async def triple(request: Request) -> Response:
         if not _same_origin(request):
