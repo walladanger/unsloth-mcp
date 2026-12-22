@@ -154,8 +154,8 @@ def test_lit_icon_glows_and_dim_does_not(tmp_path, monkeypatch):
     assert dim.getpixel((32, 32))[:3] == (17, 106, 119)
     assert lit.getpixel((32, 32))[:3] == CYAN
     # just outside the light: the glow tints the background only when lit
-    assert dim.getpixel((32, 15))[:3] == (24, 24, 27)
-    _, g, b = lit.getpixel((32, 15))[:3]
+    assert dim.getpixel((32, 7))[:3] == (24, 24, 27)
+    _, g, b = lit.getpixel((32, 7))[:3]
     assert b > 27 and g > 24
     # two GPUs: two whole dots side by side, never one split light
     two = _icon_image([(CYAN, True), (VIOLET, True)])
@@ -209,3 +209,12 @@ def test_popup_rows_list_every_gpu():
     assert rows[1] == {**rows[1], "name": "RTX 3090", "light": "#22D3EE", "lit": True,
                        "state": "ready", "models": ["m0: Qwen4.gguf · 512K"]}
     assert rows[2]["light"] == "#54467D" and rows[2]["lit"] is False and rows[2]["state"] == "loading"
+
+
+def test_lit_light_has_a_halo_and_pulses():
+    pytest.importorskip("PIL")
+    from unsloth_mcp.tray import _icon_image
+    bright, soft = _icon_image([(CYAN, True)]), _icon_image([(CYAN, True)], glow=0.62)
+    # the halo reaches well past the light, and the pulse dims it without moving the light
+    assert sum(bright.getpixel((32, 6))[:3]) > sum(soft.getpixel((32, 6))[:3])
+    assert bright.getpixel((32, 32))[:3] == soft.getpixel((32, 32))[:3] == CYAN

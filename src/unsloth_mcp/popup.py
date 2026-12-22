@@ -102,10 +102,12 @@ class Popup:  # pragma: no cover - needs a display
         root.bind("<FocusOut>", lambda _e: root.after(150, self._close_if_unfocused))
         self.state: dict[str, Any] | None = None
         self.gpu_colors: dict[str, str] = {}
+        self._halos: list = []
         self._fetch()
         self._draw()
         root.after(50, self._place)
         root.after(self.poll_ms, self._tick)
+        root.after(400, self._pulse)
 
     def _font(self, size: int, bold: bool = False):
         return (self.p["font"], size, "bold" if bold else "normal")
@@ -141,22 +143,40 @@ class Popup:  # pragma: no cover - needs a display
         self._place()
 
     def _light(self, parent, colour: str, lit: bool, reserved: bool):
-        c = self.tk.Canvas(parent, width=30, height=30, bg=self.p["card"], highlightthickness=0)
-        if lit:  # a faint glow: rings fading from the colour into the card
-            for n, t in enumerate((0.86, 0.74, 0.62)):
-                pad = 3 + n * 2 - 6
-                c.create_oval(5 + pad, 5 + pad, 25 - pad, 25 - pad,
-                              fill=_mix(colour, self.p["card"], t), outline="")
+        """A 22 px light; a lit one has a halo of rings fading into the card, which pulses."""
+        c = self.tk.Canvas(parent, width=44, height=44, bg=self.p["card"], highlightthickness=0)
+        if lit:
+            rings = []
+            for n, t in enumerate((0.88, 0.76, 0.62, 0.45)):  # outermost (faintest) first
+                r = 21 - n * 2.5
+                rings.append((c.create_oval(22 - r, 22 - r, 22 + r, 22 + r, outline=""), t))
+            self._halos.append((c, colour, rings))
+            self._paint_halo(c, colour, rings, 1.0)
         if reserved:
-            c.create_oval(9, 9, 21, 21, outline=self.p["mute"], width=2)
+            c.create_oval(14, 14, 30, 30, outline=self.p["mute"], width=2)
         else:
-            c.create_oval(8, 8, 22, 22, fill=colour, outline="")
+            c.create_oval(11, 11, 33, 33, fill=colour, outline="")
         return c
+
+    def _paint_halo(self, c, colour: str, rings, strength: float) -> None:
+        for item, t in rings:
+            c.itemconfigure(item, fill=_mix(colour, self.p["card"], 1 - (1 - t) * strength))
+
+    def _pulse(self, frame: int = 0) -> None:
+        on = (self.state or {}).get("pulse", True)
+        strength = (1.0, 0.9, 0.75, 0.62, 0.75, 0.9)[frame % 6] if on else 1.0
+        for c, colour, rings in list(self._halos):
+            try:
+                self._paint_halo(c, colour, rings, strength)
+            except self.tk.TclError:  # redrawn since
+                pass
+        self.root.after(400, self._pulse, frame + 1)
 
     def _draw(self) -> None:
         tk, p = self.tk, self.p
         for w in self.frame.winfo_children():
             w.destroy()
+        self._halos = []
         head = tk.Frame(self.frame, bg=p["bg"])
         head.pack(fill="x")
         tk.Label(head, text="unsloth-mcp", font=self._font(13, True), bg=p["bg"],
@@ -179,16 +199,16 @@ class Popup:  # pragma: no cover - needs a display
                      fg=word_fg).pack(side="right")
             for m in row["models"]:
                 tk.Label(card, text=m, font=self._font(10), bg=p["card"], fg=p["fg"],
-                         anchor="w").pack(fill="x", padx=(36, 0))
+                         anchor="w").pack(fill="x", padx=(50, 0))
             if row["total_gb"]:
                 bar = tk.Canvas(card, width=300, height=6, bg=p["line"], highlightthickness=0)
-                bar.pack(fill="x", padx=(36, 0), pady=(6, 0))
+                bar.pack(fill="x", padx=(50, 0), pady=(6, 0))
                 frac = min(1.0, row["used_gb"] / row["total_gb"])
                 fill = p["bad"] if frac > 0.98 else (row["colour"] or p["mute"])
                 bar.create_rectangle(0, 0, int(300 * frac), 6, fill=fill, outline="")
                 tk.Label(card, text=f"{row['used_gb']:.1f} / {row['total_gb']:.1f} GB VRAM",
                          font=self._font(9), bg=p["card"], fg=p["mute"],
-                         anchor="w").pack(fill="x", padx=(36, 0))
+                         anchor="w").pack(fill="x", padx=(50, 0))
         if up:  # the panel's Memory card: free VRAM on the chosen GPUs, and system RAM
             st = self.state.get("status", {})
             facts = tk.Frame(self.frame, bg=p["bg"])

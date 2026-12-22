@@ -102,9 +102,33 @@ def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
                 "defaults": {"model": ctl.cfg.defaults.model, "gpus": ctl.cfg.defaults.gpus,
                              "preset": ctl.cfg.defaults.preset},
                 "gpu_colors": ctl.cfg.mcp.gpu_colors,
+                "pulse": ctl.cfg.mcp.pulse,
             })
         except Exception as exc:  # noqa: BLE001  shown in the panel
             return _err(exc, 500)
+
+    @mcp.custom_route("/api/colors", methods=["GET", "POST"], include_in_schema=False)
+    async def colors(request: Request) -> Response:
+        # GET: each GPU's light colour and the saved swatches; POST {colors, saved} stores them
+        from .config import load_user_colors, save_user_colors
+        if request.method == "GET":
+            return JSONResponse({"colors": ctl.cfg.mcp.gpu_colors, "saved": load_user_colors()["saved"],
+                                 "pulse": ctl.cfg.mcp.pulse})
+        if not _same_origin(request):
+            return _err(PermissionError("Cross-site request refused."), 403)
+        try:
+            body = await _json_body(request)
+            pulse = body.get("pulse", ctl.cfg.mcp.pulse)
+            stored = save_user_colors({**ctl.cfg.mcp.gpu_colors, **(body.get("colors") or {})},
+                                      body.get("saved") or [], pulse if isinstance(pulse, bool) else None)
+            ctl.cfg.mcp.gpu_colors = {**ctl.cfg.mcp.gpu_colors, **stored["colors"]}
+            if stored["pulse"] is not None:
+                ctl.cfg.mcp.pulse = stored["pulse"]
+            diag.event("panel.colors")
+            return JSONResponse({"colors": ctl.cfg.mcp.gpu_colors, "saved": stored["saved"],
+                                 "pulse": ctl.cfg.mcp.pulse})
+        except Exception as exc:  # noqa: BLE001  shown in the panel
+            return _err(exc)
 
     @mcp.custom_route("/api/fit", methods=["GET"], include_in_schema=False)
     async def fit(request: Request) -> Response:

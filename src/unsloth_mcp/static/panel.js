@@ -121,6 +121,7 @@ function copyBtn(text) {
 function render(s) {
   const st = s.status;
   gpuColors = s.gpu_colors || {};
+  document.documentElement.classList.toggle("no-pulse", s.pulse === false);
 
   // top status pill
   const live = st.instances.filter((i) => i.state !== "stopped");
@@ -235,6 +236,7 @@ function render(s) {
     ps.value = s.defaults.preset;
     ps.dataset.default = s.defaults.preset ?? "auto";
     loader(st.gpus || [], s.models.models, s.defaults.gpus || [], s.defaults.model);
+    lightsEditor(st.gpus || []);
     firstLoad = false;
   }
 
@@ -338,6 +340,7 @@ async function loader(cards, models, defaults, defaultModel) {
       r.checked = ticked[mode].includes(r.value);
       const dot = el("span", "dot");
       dot.style.background = gpuColors[String(g.index)] || "var(--mute)";
+      dot.dataset.gpu = String(g.index);
       const free = ((g.total_mib - g.used_mib) / 1024).toFixed(1);
       lab.append(r, dot, document.createTextNode(` ${short(g)}`),
                  el("span", "muted small", ` ${free} GB free${isSlow(g) ? ` · x${g.link_width} slot` : ""}`));
@@ -378,6 +381,7 @@ async function loader(cards, models, defaults, defaultModel) {
     const label = el("label", "pg-card");
     const dot = el("span", "dot");
     dot.style.background = gpuColors[String(card.index)] || "var(--mute)";
+    dot.dataset.gpu = String(card.index);
     label.append(use, dot, document.createTextNode(" " + short(card)));
     const model = document.createElement("select");
     model.add(new Option("Select local model", ""));
@@ -486,4 +490,94 @@ async function loader(cards, models, defaults, defaultModel) {
     } catch (e) { msg.textContent = e.message; }
     finally { setLabel(); refresh(); }
   };
+}
+
+// ---- GPU light colours: presets, a colour box, a screen eyedropper, saved swatches ----
+const PRESET_COLOURS = ["#22D3EE", "#A78BFA", "#F87171", "#34D399", "#FBBF24", "#FB923C",
+                        "#F472B6", "#60A5FA", "#A3E635", "#2DD4BF", "#E879F9", "#F5F5F5"];
+async function lightsEditor(cards) {
+  const rowsBox = $("lightRows"), msg = $("lightMsg");
+  let data = { colors: { ...gpuColors }, saved: [], pulse: true };
+  try { data = await api("/api/colors"); } catch (e) {}
+  let selected = String(cards[0]?.index ?? "0");
+  const inputs = {};
+  async function save(patch) {
+    try {
+      data = await api("/api/colors", { colors: data.colors, saved: data.saved, pulse: data.pulse, ...patch });
+      gpuColors = { ...data.colors };
+      for (const d of document.querySelectorAll("[data-gpu]")) d.style.background = gpuColors[d.dataset.gpu] || "var(--mute)";
+      msg.textContent = "Saved.";
+      setTimeout(() => { msg.textContent = ""; }, 1500);
+      refresh();
+    } catch (e) { msg.textContent = e.message; }
+  }
+  function setColour(idx, hex) {
+    hex = hex.toUpperCase();
+    data.colors = { ...data.colors, [idx]: hex };
+    if (inputs[idx]) { inputs[idx].input.value = hex.toLowerCase(); paint(inputs[idx].dot, hex); }
+    save({ colors: data.colors });
+  }
+  function paint(dot, hex) {
+    dot.style.background = hex;
+    dot.style.setProperty("--glow", hex);
+  }
+  function select(idx) {
+    selected = idx;
+    for (const [k, v] of Object.entries(inputs)) v.row.classList.toggle("sel", k === idx);
+  }
+  rowsBox.replaceChildren();
+  for (const g of cards) {
+    const idx = String(g.index);
+    const row = el("div", "lrow");
+    const dot = el("span", "dot gpu lit");
+    paint(dot, data.colors[idx] || "#22C55E");
+    const input = document.createElement("input");
+    input.type = "color";
+    input.value = (data.colors[idx] || "#22C55E").toLowerCase();
+    input.setAttribute("aria-label", `GPU ${idx} colour`);
+    input.oninput = () => paint(dot, input.value);
+    input.onchange = () => setColour(idx, input.value);
+    const eye = el("button", "eye", "Eyedropper");
+    eye.type = "button";
+    if (!("EyeDropper" in window)) { eye.disabled = true; eye.title = "Needs Chrome or Edge"; }
+    eye.onclick = async (ev) => {
+      ev.stopPropagation();
+      select(idx);
+      try {
+        const r = await new window.EyeDropper().open();  // picks any pixel on the screen
+        setColour(idx, r.sRGBHex);
+      } catch (e) { /* cancelled with Esc */ }
+    };
+    row.append(dot, el("span", "", short(g)), input, eye);
+    row.onclick = () => select(idx);
+    rowsBox.append(row);
+    inputs[idx] = { row, dot, input };
+  }
+  select(selected);
+  const swatch = (hex, box) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.style.background = hex; b.title = hex;
+    b.setAttribute("aria-label", `Use ${hex}`);
+    b.onclick = () => setColour(selected, hex);
+    box.append(b);
+  };
+  const presets = $("presetSwatches");
+  presets.replaceChildren();
+  for (const c of PRESET_COLOURS) swatch(c, presets);
+  function drawSaved() {
+    const box = $("savedSwatches");
+    box.replaceChildren();
+    if (!data.saved.length) box.append(el("span", "muted small", "None yet."));
+    for (const c of data.saved) swatch(c, box);
+  }
+  drawSaved();
+  $("saveSwatch").onclick = async () => {
+    const hex = inputs[selected]?.input.value.toUpperCase();
+    if (!hex) return;
+    await save({ saved: [hex, ...data.saved.filter((c) => c !== hex)] });
+    drawSaved();
+  };
+  const pt = $("pulseToggle");
+  pt.checked = data.pulse !== false;
+  pt.onchange = () => save({ pulse: pt.checked });
 }

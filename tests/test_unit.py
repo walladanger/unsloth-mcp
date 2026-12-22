@@ -219,3 +219,16 @@ def test_resolve_skips_helpers_and_duplicate_copies(tmp_path: Path):
     msg = str(e.value)
     assert "matches 2 local models" in msg and "mtp-" not in msg and "dflash" not in msg
     assert "lmstudio-community" not in msg and "Qwen4-35B-A3B-Q8_0  (" in msg
+
+
+def test_panel_colours_are_saved_and_override_the_config(tmp_path, monkeypatch):
+    from unsloth_mcp import config as c
+    monkeypatch.setattr(c, "colors_path", lambda: tmp_path / "gpu_colors.json")
+    stored = c.save_user_colors({"1": "#34d399"}, ["#34d399", "#34D399", "nope"], pulse=False)
+    assert stored == {"colors": {"1": "#34D399"}, "saved": ["#34D399"], "pulse": False}
+    cfg_file = tmp_path / "config.toml"
+    cfg_file.write_text('[mcp]\ngpu_colors = { "0" = "#22D3EE", "1" = "#A78BFA" }\n')
+    cfg = c.load_config(cfg_file)
+    assert cfg.mcp.gpu_colors == {"0": "#22D3EE", "1": "#34D399"} and cfg.mcp.pulse is False
+    with pytest.raises(ValueError):
+        c.save_user_colors({"1": "red"}, [])

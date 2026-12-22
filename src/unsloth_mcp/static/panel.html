@@ -85,6 +85,18 @@
     </section>
   </div>
   <div class="col">
+    <section class="card" id="lights">
+      <h2>GPU light colours</h2>
+      <p class="muted small">Click a GPU, then pick its colour: a preset, the colour box, or the eyedropper (Chrome or Edge), which picks any pixel on your screen, in any app.</p>
+      <div id="lightRows"></div>
+      <span class="lbl">Presets</span>
+      <div class="swatches" id="presetSwatches"></div>
+      <span class="lbl">Saved colours</span>
+      <div class="swatches" id="savedSwatches"><span class="muted small">None yet.</span></div>
+      <div class="row2"><button type="button" id="saveSwatch">Save this colour</button>
+        <label class="small muted"><input type="checkbox" id="pulseToggle"> Pulse</label>
+        <span class="muted small" id="lightMsg" role="status"></span></div>
+    </section>
     <section class="card">
       <h2>Memory</h2>
       <div id="mem"><span class="muted">Loading…</span></div>
