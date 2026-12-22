@@ -29,7 +29,7 @@ jobs:
           - fork: walladanger/unsloth
             upstream: unslothai/unsloth
             branch: main
-            working-branch: feat/walladanger-production-edit
+            working-branch: walladanger/production
             test: |
               cd studio/backend
               python -m pip install -q -r requirements/studio.txt 'numpy<3' 'pytest<9.2' pytest-asyncio pytest-timeout httpx
