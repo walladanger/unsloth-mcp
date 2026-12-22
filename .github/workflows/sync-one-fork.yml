@@ -1,0 +1,111 @@
+# Updates one fork. Called by sync-forks.yml, which lists the forks.
+name: Update one fork
+on:
+  workflow_call:
+    inputs:
+      fork: {type: string, required: true}
+      upstream: {type: string, required: true}
+      branch: {type: string, required: true}
+      working-branch: {type: string, default: ""}
+      test: {type: string, default: ""}
+    secrets:
+      token: {required: false}
+
+permissions:
+  contents: read
+
+env:
+  FORK_REPO: ${{ inputs.fork }}
+  UPSTREAM_REPO: ${{ inputs.upstream }}
+  UPSTREAM_BRANCH: ${{ inputs.branch }}
+  WORKING_BRANCH: ${{ inputs.working-branch }}
+
+jobs:
+  # Runs the upstream project's code, so this job never sees the token.
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      upstream: ${{ steps.merge.outputs.upstream }}
+      working: ${{ steps.merge.outputs.working }}
+      tests: ${{ steps.tests.outcome }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.13"
+      - name: Merge the latest upstream code into a scratch copy
+        id: merge
+        run: python scripts/sync_fork.py check
+      - name: Test the merged copy
+        id: tests
+        if: steps.merge.outputs.merge == 'clean'
+        continue-on-error: true
+        timeout-minutes: 20
+        working-directory: fork
+        env:
+          TEST: ${{ inputs.test }}
+        run: bash -eo pipefail -c "$TEST"
+
+  publish:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      state: ${{ steps.publish.outputs.state }}
+      pull: ${{ steps.publish.outputs.pull }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Update the fork
+        id: publish
+        env:
+          GH_TOKEN: ${{ secrets.token }}
+          UPSTREAM_SHA: ${{ needs.check.outputs.upstream }}
+          WORKING_SHA: ${{ needs.check.outputs.working }}
+          TESTS: ${{ needs.check.outputs.tests }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Add the FORK_SYNC_TOKEN secret first. See docs/fork-sync.md."
+            exit 1
+          fi
+          gh auth setup-git
+          python3 scripts/sync_fork.py publish
+
+  # One open issue while something needs attention, closed again once it is fixed.
+  report:
+    needs: [check, publish]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open or close the reminder
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          STATE: ${{ needs.publish.outputs.state }}
+          PULL: ${{ needs.publish.outputs.pull }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TITLE: Updating ${{ inputs.fork }} needs you
+        run: |
+          open=$(gh issue list --state open --limit 200 --json number,title --jq '[.[] | select(.title == env.TITLE)][0].number // empty')
+          case "$STATE" in
+            moved) exit 0 ;;
+            updated|current)
+              if [ -n "$open" ]; then gh issue close "$open" --comment "Fixed. The fork is up to date again."; fi
+              exit 0 ;;
+            conflict)      body="${UPSTREAM_REPO} changed the same lines as you did. Your version was left alone. Resolve it here: $PULL" ;;
+            checks-failed) body="The new code from $UPSTREAM_REPO broke the checks on your version, so your version was left alone. Details: $RUN. Pull request: $PULL" ;;
+            *)             body="The update job itself failed, often because the token expired. Details: $RUN" ;;
+          esac
+          if [ -n "$open" ]; then
+            gh issue edit "$open" --body "$body"
+          else
+            gh issue create --title "$TITLE" --body "$body" --assignee "$OWNER"
+          fi
