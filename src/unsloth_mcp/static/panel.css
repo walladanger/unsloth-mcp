@@ -262,8 +262,11 @@ table.grid button{min-height:26px;padding:2px 10px;font-size:13px}
 table.grid tr.helper td{color:var(--mute)}
 .dl-box{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-top:10px}
 .dl-box .row2{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
-.speed-gpus{display:inline-flex;gap:4px;align-items:center;flex-wrap:wrap}
+.speed-gpus{display:inline-flex;gap:4px 10px;align-items:center;flex-wrap:wrap}
+.speed-gpu{display:inline-flex;gap:4px;align-items:center;white-space:nowrap}
 .speed-best td{font-weight:600}
 .quant-wrap{max-height:26rem;overflow:auto;margin-top:4px}
 .quant-wrap th{position:sticky;top:0;background:var(--panel)}
 table.grid .nowrap{white-space:nowrap}
+/* cards scrolled into view stop below the sticky top bar instead of under it */
+.card{scroll-margin-top:84px}

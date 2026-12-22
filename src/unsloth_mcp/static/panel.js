@@ -598,7 +598,8 @@ function drawSpeed(results) {
   const box = $("speedRows");
   box.replaceChildren();
   if (!results.length) { box.append(el("span", "muted", "No results yet.")); return; }
-  const best = Math.max(...results.map((r) => r.gen_tokens_per_s || 0));
+  const speeds = results.map((r) => r.gen_tokens_per_s || 0);
+  const best = new Set(speeds).size > 1 ? Math.max(...speeds) : null;  // bold the fastest, if they differ
   const t = el("table", "grid");
   const head = el("tr");
   for (const h of ["When", "Model", "GPUs", "Generate", "Prompt"]) head.append(el("th", "", h));
@@ -607,15 +608,18 @@ function drawSpeed(results) {
     const tr = el("tr", r.gen_tokens_per_s === best ? "speed-best" : "");
     const gpus = el("span", "speed-gpus");
     for (const g of r.gpus || []) {
+      const one = el("span", "speed-gpu");  // a dot and its number never wrap apart
       const d = el("span", "dot");
       d.style.background = gpuColors[String(g.index)] || "var(--mute)";
       d.dataset.gpu = String(g.index);
-      gpus.append(d, document.createTextNode(`${g.index}${g.slow ? " slow" : ""} `));
+      one.append(d, document.createTextNode(String(g.index)));
+      if (g.slow) { one.append(el("span", "muted small", "slow")); one.title = "On a slow PCIe slot"; }
+      gpus.append(one);
     }
     if (!(r.gpus || []).length) gpus.append(document.createTextNode("all"));
-    tr.append(el("td", "muted", r.time.slice(5, 16)), el("td", "", r.model.replace(/\.gguf$/, "")), el("td"),
-              el("td", "num", `${r.gen_tokens_per_s} tok/s`),
-              el("td", "num", r.prompt_tokens_per_s ? `${r.prompt_tokens_per_s} tok/s` : "–"));
+    tr.append(el("td", "muted nowrap", r.time.slice(5, 16)), el("td", "", r.model.replace(/\.gguf$/, "")), el("td"),
+              el("td", "num nowrap", `${r.gen_tokens_per_s} tok/s`),
+              el("td", "num nowrap", r.prompt_tokens_per_s ? `${r.prompt_tokens_per_s} tok/s` : "–"));
     tr.children[2].append(gpus);
     tr.title = `${r.generated_tokens ?? "?"} tokens in ${r.seconds}s, context ${r.context_length ?? "?"}, ` +
                `split ${r.tensor_split || "auto"}; measured by ${r.source}`;
