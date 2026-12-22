@@ -28,6 +28,9 @@ def measure_main(argv: list[str]) -> int:
     ap.add_argument("--preset", action="append", dest="presets",
                     help="Preset to test (repeat for more). Default: every preset, in order.")
     ap.add_argument("--model", help="Model name or path (default: [defaults] model)")
+    ap.add_argument("--gpus", help="GPUs for this run only, by number or name, e.g. 0,1,2 or "
+                                   "3090,4070 (default: [defaults] gpus)")
+    ap.add_argument("--tensor-split", help="Share of the model per GPU for this run, e.g. 24,24,9")
     ap.add_argument("--max-tokens", type=int, default=256, help="Length of the timed reply")
     ap.add_argument("--report-dir", help="Where to save the JSON report (default ~/.unsloth-mcp)")
     ap.add_argument("--scan-only", action="store_true",
@@ -35,6 +38,14 @@ def measure_main(argv: list[str]) -> int:
     args = ap.parse_args(argv)
     with diag.span("config"):
         cfg = load_config(args.config)
+    if args.gpus:  # this run only; config.toml is not changed
+        cfg.defaults.gpus = [g.strip() for g in args.gpus.split(",") if g.strip()]
+    if args.tensor_split is not None:
+        cfg.defaults.tensor_split = args.tensor_split.strip()
+    for preset in cfg.presets.values():  # the command line wins over a preset's own choice
+        for key, given in (("gpus", args.gpus), ("tensor_split", args.tensor_split)):
+            if given is not None:
+                preset.settings.pop(key, None)
     return run_measure(cfg, presets=args.presets, model=args.model, max_tokens=args.max_tokens,
                        report_dir=args.report_dir, scan_only=args.scan_only)
 

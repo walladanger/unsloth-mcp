@@ -102,3 +102,15 @@ def test_measure_never_downloads(tmp_path: Path):
     cfg, env, used = setup(tmp_path, with_model=False)
     text, rep = run(cfg, env, used, tmp_path)
     assert rep["results"] == [] and "never downloads" in text
+
+
+def test_measure_with_all_three_gpus(tmp_path: Path):
+    # --gpus and --tensor-split change this run only; the 4070 joins the 3090s
+    cfg, env, used = setup(tmp_path)
+    _, rep = run(cfg, env, used, tmp_path, "--preset", "lean", "--gpus", "3090,4070",
+                 "--tensor-split", "24,24,9")
+    r = rep["results"][0]
+    assert r["loaded"] and sorted(r["before"]["gpu_indices"]) == [0, 1, 2]
+    assert "--tensor-split" in r["command"] and "24,24,9" in r["command"]
+    assert sorted(rep["free_now"]["gpu_indices"]) == [0, 1, 2]
+    assert 'gpus = ["3090"]' in cfg.read_text()  # config.toml untouched
