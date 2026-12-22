@@ -40,14 +40,15 @@ def fits(preset: Preset, free_vram_gb: float | None, free_ram_gb: float) -> tupl
 def choose_preset(cfg: Config, free_vram_gb: float | None, free_ram_gb: float
                   ) -> tuple[Preset | None, str]:
     """First preset (in config order) that fits; the last one if none does."""
-    if not cfg.presets:
-        return None, "no presets defined"
+    candidates = [p for p in cfg.presets.values() if p.auto]
+    if not candidates:
+        return None, "no presets defined for auto"
     reasons = []
-    for p in cfg.presets.values():
+    for p in candidates:
         ok, why = fits(p, free_vram_gb, free_ram_gb)
         if ok:
             return p, f"auto picked '{p.name}': {why}" + (
                 f" (skipped: {'; '.join(reasons)})" if reasons else "")
         reasons.append(f"{p.name}: {why}")
-    last = list(cfg.presets.values())[-1]
+    last = candidates[-1]
     return last, f"no preset fits ({'; '.join(reasons)}); using the leanest, '{last.name}'"

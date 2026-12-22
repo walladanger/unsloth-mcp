@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import functools
+import json
 import socket
 import threading
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 import anyio
@@ -113,6 +115,26 @@ class EngineManager:
             s.stop()
 
 
+LAST_PROFILE = Path.home() / ".unsloth-mcp" / "per_gpu_last.json"
+
+
+def save_last_profile(assignments: list[dict]) -> None:
+    """Remember the last per-GPU setup that loaded, for the tray's one-click reload."""
+    try:
+        LAST_PROFILE.parent.mkdir(parents=True, exist_ok=True)
+        LAST_PROFILE.write_text(json.dumps(assignments, indent=2), encoding="utf-8")
+    except OSError as exc:
+        diag.event("profile.save_failed", error=exc)
+
+
+def load_last_profile() -> list[dict] | None:
+    try:
+        data = json.loads(LAST_PROFILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, list) and 2 <= len(data) <= 3 else None
+
+
 class Controller:
     """The operations shared by the MCP tools and the control panel."""
 
@@ -193,16 +215,18 @@ class Controller:
             return await self._load(**kwargs)
 
     async def triple(self, assignments: list[dict], preview: bool = True) -> dict:
-        """Reserve exclusive devices for three independent local GGUF workers."""
+        """One local GGUF per GPU: two rows (one model on each 3090) or three (plus the 4070)."""
         async with self._mutation:
-            if self.cfg.mcp.max_models < 3:
-                raise ValueError("Set [mcp] max_models = 3 and restart the controller.")
+            n = len(assignments) if isinstance(assignments, list) else 0
+            if not 2 <= n <= 3:
+                raise ValueError("Select two or three devices, one model each.")
+            if self.cfg.mcp.max_models < n:
+                raise ValueError(f"Set [mcp] max_models = {n} and restart the controller.")
             if any(s.active for s in self.mgr.all()):
                 raise ValueError("An instance is active. Drain it before applying this profile.")
-            if not isinstance(assignments, list) or len(assignments) != 3:
-                raise ValueError("Select exactly three devices.")
             devices = {g["uuid"]: g for g in (await anyio.to_thread.run_sync(list_gpus) or [])}
             models = {m["path"]: m for m in (await self.models())["models"]}
+            single = "single" if "single" in self.cfg.presets else ""
             plan = []
             for slot, row in zip("abc", assignments):
                 if not isinstance(row, dict) or set(row) != {"uuid", "model", "context"}:
@@ -218,9 +242,10 @@ class Controller:
                 reserve = 2560 if "4070" in gpu["name"] else 2048
                 if model["size_gb"] * 1e9 > (free - reserve) * 1048576:
                     raise ValueError(f"GPU {slot.upper()} lacks weight headroom.")
+                # the "single" preset supplies the KV cache type; these stay fixed per card
                 plan.append(dict(instance=f"gpu-{slot}", model=row["model"], gpus=[gpu["uuid"]],
                                  context_length=ctx, parallel=1, mtp=False, offload_engram=False,
-                                 n_cpu_moe=0, tensor_split="", preset=""))
+                                 n_cpu_moe=0, tensor_split="", preset=single))
             if preview:
                 return {"plan": plan, "note": "Weight screen only. KV and runtime buffers vary."}
             started = []
@@ -230,6 +255,7 @@ class Controller:
                     result = await self._load(**item, wait_seconds=240)
                     if result["status"]["state"] != "ready":
                         raise RuntimeError(f"{item['instance']} failed readiness. Check logs.")
+                save_last_profile(assignments)
                 return await self.connection_info()
             except BaseException:
                 diag.event("profile.rollback", count=len(started))
@@ -347,7 +373,8 @@ def build_server(cfg: Config) -> tuple[MCPServer, Controller]:
     @mcp.tool()
     @user_errors
     async def three_gpu_profile(assignments: list[dict[str, Any]], preview: bool = True) -> dict:
-        """Plan or apply three rows with uuid, model (local path), context (tokens). Preview first."""
+        """One model per GPU. Plan or apply two rows (one model on each 3090) or three (plus
+        the 4070), each with uuid, model (local path) and context (tokens). Preview first."""
         return await ctl.triple(assignments, preview)
 
     @mcp.tool()

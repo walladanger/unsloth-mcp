@@ -95,3 +95,44 @@ def test_three_workers(tmp_path, monkeypatch):
             ctl.mgr.stop_all()
 
     anyio.run(run)
+
+
+def test_one_model_per_3090(monkeypatch, tmp_path):
+    # two rows: one model on each 3090; uses the "single" preset and remembers the setup
+    monkeypatch.setattr(server, "LAST_PROFILE", tmp_path / "per_gpu_last.json")
+    ctl = server.Controller(Config())
+    devices = [dict(uuid="GPU-A", index=0, used_mib=300, total_mib=24576, name="NVIDIA GeForce RTX 3090"),
+               dict(uuid="GPU-B", index=1, used_mib=300, total_mib=24576, name="NVIDIA GeForce RTX 3090"),
+               dict(uuid="GPU-C", index=2, used_mib=1600, total_mib=12282, name="NVIDIA GeForce RTX 4070")]
+    monkeypatch.setattr(server, "list_gpus", lambda: devices)
+    monkeypatch.setattr(ctl, "models", AsyncMock(return_value={"models": [
+        {"path": "gemma.gguf", "size_gb": 16.8}, {"path": "inkling.gguf", "size_gb": 17.5},
+        {"path": "big.gguf", "size_gb": 28.5}]}))
+    rows = [dict(uuid="GPU-A", model="gemma.gguf", context=65536),
+            dict(uuid="GPU-B", model="inkling.gguf", context=65536)]
+    calls = []
+
+    async def fake(**kw):
+        calls.append(kw)
+        return {"status": {"state": "ready"}}
+
+    async def check():
+        plan = (await ctl.triple(rows))["plan"]
+        assert [p["instance"] for p in plan] == ["gpu-a", "gpu-b"]
+        assert all(p["preset"] == "single" and p["mtp"] is False for p in plan)
+        assert server.load_last_profile() is None  # a preview saves nothing
+        with pytest.raises(ValueError, match="two or three"):
+            await ctl.triple(rows[:1])
+        with pytest.raises(ValueError, match="headroom"):  # 28.5 GB won't fit one 3090
+            await ctl.triple([rows[0], dict(uuid="GPU-B", model="big.gguf", context=65536)])
+        monkeypatch.setattr(ctl, "_load", fake)
+        monkeypatch.setattr(ctl, "connection_info", AsyncMock(return_value={"models": []}))
+        await ctl.triple(rows, False)
+        assert [c["gpus"] for c in calls] == [["GPU-A"], ["GPU-B"]]
+        assert server.load_last_profile() == rows
+
+    anyio.run(check)
+    cfg = Config()
+    cfg.mcp.max_models = 2
+    with pytest.raises(ValueError, match="max_models = 3"):
+        anyio.run(server.Controller(cfg).triple, rows + [dict(uuid="GPU-C", model="x", context=512)])

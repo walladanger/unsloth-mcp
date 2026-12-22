@@ -54,6 +54,7 @@ class Preset:
     min_free_vram_gb: float = 0.0  # free VRAM needed on the chosen GPUs, in total
     min_free_ram_gb: float = 0.0
     settings: dict[str, Any] = field(default_factory=dict)
+    auto: bool = True  # False: only used when named, never picked (or fallen back to) by "auto"
 
 
 def default_presets() -> dict[str, Preset]:
@@ -73,6 +74,14 @@ def default_presets() -> dict[str, Preset]:
                         "(for when the GPUs or RAM are partly in use).",
             settings={"context_length": 262144, "cache_type_k": "q4_0", "cache_type_v": "q4_0",
                       "n_cpu_moe": 4},
+        ),
+        "single": Preset(
+            name="single",
+            description="A smaller model on one card: 64K context, q8 KV cache, no MTP or "
+                        "engram offload. Used for one-model-per-GPU loads; never picked by auto.",
+            auto=False,
+            settings={"context_length": 65536, "cache_type_k": "q8_0", "cache_type_v": "q8_0",
+                      "n_cpu_moe": 0, "mtp": False, "offload_engram": False, "parallel": 1},
         ),
     }
 
@@ -150,7 +159,8 @@ def load_config(path: str | Path | None = None) -> Config:
                 raw = dict(raw)
                 pr = Preset(name=name, description=str(raw.pop("description", "")),
                             min_free_vram_gb=float(raw.pop("min_free_vram_gb", 0)),
-                            min_free_ram_gb=float(raw.pop("min_free_ram_gb", 0)))
+                            min_free_ram_gb=float(raw.pop("min_free_ram_gb", 0)),
+                            auto=bool(raw.pop("auto", True)))
                 unknown = set(raw) - PRESET_KEYS
                 if unknown:
                     raise ValueError(f"Unknown setting(s) in [presets.{name}]: {sorted(unknown)}")

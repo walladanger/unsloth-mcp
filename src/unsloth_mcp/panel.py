@@ -116,6 +116,12 @@ def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
         except Exception as exc:
             return _err(exc)
 
+    @mcp.custom_route("/api/triple/last", methods=["GET"], include_in_schema=False)
+    async def triple_last(_request: Request) -> Response:
+        # the last one-model-per-GPU setup that loaded (prefills the panel; the tray reloads it)
+        from .server import load_last_profile  # server imports this module
+        return JSONResponse({"assignments": load_last_profile()})
+
     @mcp.custom_route("/api/load", methods=["POST"], include_in_schema=False)
     async def load(request: Request) -> Response:
         if not _same_origin(request):
