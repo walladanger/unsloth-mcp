@@ -69,7 +69,7 @@ def light_segments(state: dict[str, Any] | None,
 
     A GPU whose model is loading shows its colour dimmed (lit=False); once the model
     answers, the colour is full and lit=True (drawn with a soft glow). Failed and idle
-    keep their red and grey. A model on both GPUs gives two segments, drawn as halves.
+    keep their red and grey. A model on both GPUs gives two segments, drawn as two dots.
     """
     key = overall_state(state)
     if key in ("failed", "idle"):
@@ -296,55 +296,72 @@ class TrayController:
             webbrowser.open(self.log_path.as_uri())
 
 
-def _light(segments, size: int):
-    """A round light of `size` px: one pie slice per segment, with a glow when lit."""
+def _light(segments, size: int, gap: int = 0):
+    """Status lights of `size` px: one whole round dot per segment, side by side.
+
+    Each dot glows when lit. Returns the image and the padding left round the dots for
+    the glow.
+    """
     from PIL import Image, ImageDraw, ImageFilter
 
+    n = len(segments)
     pad = max(3, size // 5)  # room for the glow
-    full = size + 2 * pad
-    img = Image.new("RGBA", (full, full), (0, 0, 0, 0))
+    width = n * size + (n - 1) * gap
+    img = Image.new("RGBA", (width + 2 * pad, size + 2 * pad), (0, 0, 0, 0))
+    boxes = [(pad + k * (size + gap), pad) for k in range(n)]
     if any(lit for _, lit in segments):
-        halo = Image.new("RGBA", (full, full), (0, 0, 0, 0))
+        halo = Image.new("RGBA", img.size, (0, 0, 0, 0))
         hd = ImageDraw.Draw(halo)
-        _pie(hd, (pad - 1, pad - 1, pad + size, pad + size), segments, alpha=150, lit_only=True)
+        for (x, y), (rgb, lit) in zip(boxes, segments):
+            if lit:
+                hd.ellipse((x - 1, y - 1, x + size, y + size), fill=tuple(rgb) + (150,))
         img.alpha_composite(halo.filter(ImageFilter.GaussianBlur(pad / 2)))
-    _pie(ImageDraw.Draw(img), (pad, pad, pad + size - 1, pad + size - 1), segments)
+    d = ImageDraw.Draw(img)
+    for (x, y), (rgb, _) in zip(boxes, segments):
+        d.ellipse((x, y, x + size - 1, y + size - 1), fill=tuple(rgb) + (255,))
     return img, pad
 
 
-def _pie(d, box, segments, alpha: int = 255, lit_only: bool = False) -> None:
-    step = 360 / len(segments)
-    for n, (rgb, lit) in enumerate(segments):
-        if lit_only and not lit:
-            continue
-        if len(segments) == 1:
-            d.ellipse(box, fill=tuple(rgb) + (alpha,))
-        else:  # first GPU on the left half, second on the right
-            d.pieslice(box, 90 + n * step, 90 + (n + 1) * step, fill=tuple(rgb) + (alpha,))
+# Dot size and gap for 1, 2 and 3 GPUs: plain icon, then the badge on Unsloth's sticker.
+_PLAIN = {1: (30, 0), 2: (22, 6), 3: (15, 4)}
+_BADGE = {1: (22, 0), 2: (15, 3), 3: (11, 3)}
 
 
 def _icon_image(segments, unsloth: bool = False):
-    """The tray icon: a status light, or Unsloth's sticker with the light as a badge.
+    """The tray icon: status lights, or Unsloth's sticker with the lights as a badge.
 
     `segments` is light_segments()'s list, or one (r, g, b) colour for a plain lit light.
+    Each GPU in use gets its own whole dot, in GPU order.
     """
     from PIL import Image, ImageDraw
 
     if isinstance(segments, tuple):
         segments = [(segments, True)]
+    segments = list(segments)[:3]
+    n = len(segments)
     img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     sticker_path = brand_file("sticker-96.png") if unsloth else None
     if sticker_path is not None:  # fetched with `unsloth-mcp get-unsloth-logo`
         sticker = Image.open(sticker_path).convert("RGBA").resize((60, 60), Image.LANCZOS)
         img.alpha_composite(sticker, (0, 0))
-        d.ellipse((34, 34, 63, 63), fill=(24, 24, 24, 255))  # dark ring keeps the badge visible
-        light, pad = _light(segments, 22)
-        img.alpha_composite(light.crop((pad - 2, pad - 2, pad + 24, pad + 24)), (36, 36))
+        size, gap = _BADGE[n]
+        light, pad = _light(segments, size, gap)
+        w = n * size + (n - 1) * gap
+        if n == 1:
+            d.ellipse((34, 34, 63, 63), fill=(24, 24, 24, 255))  # dark ring keeps the badge visible
+            img.alpha_composite(light.crop((pad - 2, pad - 2, pad + 24, pad + 24)), (36, 36))
+        else:  # a dark pill along the bottom right holds one dot per GPU
+            x0, y0 = 63 - w - 6, 63 - size - 6
+            d.rounded_rectangle((x0, y0, 63, 63), radius=(size + 6) // 2, fill=(24, 24, 24, 255))
+            img.alpha_composite(light.crop((pad - 2, pad - 2, pad + w + 2, pad + size + 2)),
+                                (x0 + 1, y0 + 1))
         return img
     d.rounded_rectangle((4, 4, 60, 60), radius=14, fill=(24, 24, 27, 255))
-    light, pad = _light(segments, 30)
-    img.alpha_composite(light, (17 - pad, 17 - pad))
+    size, gap = _PLAIN[n]
+    light, pad = _light(segments, size, gap)
+    w = n * size + (n - 1) * gap
+    img.alpha_composite(light, (32 - w // 2 - pad, 32 - size // 2 - pad))
     return img
 
 

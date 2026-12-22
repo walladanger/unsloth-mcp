@@ -128,7 +128,7 @@ def test_light_follows_gpu_colour():
     assert key == "starting" and segs == [((17, 106, 119), False)]
     # ready: full colour, lit
     assert light_segments(_st({"state": "ready", "gpu_indices": [1]}), GPU_COLOURS)[1] == [(CYAN, True)]
-    # one model on both GPUs: two halves, in GPU order
+    # one model on both GPUs: two dots, in GPU order
     assert light_segments(_st({"state": "ready", "gpu_indices": [2, 1]}), GPU_COLOURS)[1] == \
         [(CYAN, True), (VIOLET, True)]
     # two models, one still loading: that GPU stays dim
@@ -157,8 +157,12 @@ def test_lit_icon_glows_and_dim_does_not(tmp_path, monkeypatch):
     assert dim.getpixel((32, 15))[:3] == (24, 24, 27)
     _, g, b = lit.getpixel((32, 15))[:3]
     assert b > 27 and g > 24
-    halves = _icon_image([(CYAN, True), (VIOLET, True)])
-    assert halves.getpixel((24, 32))[:3] == CYAN and halves.getpixel((40, 32))[:3] == VIOLET
+    # two GPUs: two whole dots side by side, never one split light
+    two = _icon_image([(CYAN, True), (VIOLET, True)])
+    assert two.getpixel((18, 32))[:3] == CYAN and two.getpixel((46, 32))[:3] == VIOLET
+    assert two.getpixel((32, 32))[:3] != CYAN and two.getpixel((32, 32))[:3] != VIOLET  # gap
+    three = _icon_image([(CYAN, True), (VIOLET, False), ((248, 113, 113), True)])
+    assert three.getpixel((13, 32))[:3] == CYAN and three.getpixel((51, 32))[:3] == (248, 113, 113)
 
 
 def test_menu_builds(ctl: TrayController):

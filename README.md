@@ -54,7 +54,7 @@ waits until the model answers, and stops the whole process tree to unload.
 - **GPU status lights:** each GPU has its own colour (`[mcp] gpu_colors`, cyan for GPU 0,
   violet for GPU 1 and coral red for GPU 2 by default). While a model loads, the tray icon and the panel's status dots
   show that GPU's colour dimmed; once the model answers, the colour brightens with a faint glow,
-  like a light switching on. A model spread over both GPUs shows both colours as halves, and
+  like a light switching on. A model spread over both GPUs shows one whole light per GPU, side by side, and
   the panel's memory bars use each GPU's colour too. Failed is still red and idle grey.
 - **Tray popup and toasts:** left-click the tray icon for a small status window by the clock:
   one row per GPU in the PC with its light, what is loaded on it and its VRAM, then free VRAM

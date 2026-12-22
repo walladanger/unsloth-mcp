@@ -29,14 +29,65 @@ function lightFor(instances) {
            lit: keys.every((g) => per[g]) };
 }
 function paintLight(dot, light) {
-  // one colour fills the dot; two GPUs split it into halves, left = first GPU
-  const cs = light.colours.map((x) => x.lit ? x.c : `color-mix(in srgb, ${x.c} 50%, black)`);
-  dot.style.background = cs.length === 1 ? cs[0]
-    : `linear-gradient(90deg, ${cs.map((c, n) => `${c} ${n * 100 / cs.length}% ${(n + 1) * 100 / cs.length}%`).join(", ")})`;
-  dot.style.setProperty("--glow", light.colours.find((x) => x.lit)?.c || "transparent");
-  dot.className = "dot gpu " + (light.lit ? "lit" : light.colours.some((x) => x.lit) ? "part" : "dim");
+  // one whole dot per GPU in use, side by side in GPU order; each dims while loading
+  // and glows once that GPU is ready
+  const cs = light.colours.map((x) => ({ ...x, fill: x.lit ? x.c : `color-mix(in srgb, ${x.c} 50%, black)` }));
+  if (cs.length === 1) {
+    dot.replaceChildren();
+    dot.style.background = cs[0].fill;
+    dot.style.setProperty("--glow", cs[0].lit ? cs[0].c : "transparent");
+    dot.className = "dot gpu " + (cs[0].lit ? "lit" : "dim");
+    return;
+  }
+  dot.style.background = "";
+  dot.style.removeProperty("--glow");
+  dot.className = "dot gpus";
+  dot.replaceChildren(...cs.map((x) => {
+    const d = document.createElement("i");
+    d.className = "dot gpu " + (x.lit ? "lit" : "dim");
+    d.style.background = x.fill;
+    d.style.setProperty("--glow", x.c);
+    return d;
+  }));
 }
+function gpuTags(indices, gpus) {
+  // "GPU 0 · RTX 3090" for each card the model runs on: its slot number and its name
+  if (!indices || !indices.length) return [el("span", "tag", "all GPUs")];
+  return indices.map((n) => {
+    const g = (gpus || []).find((x) => String(x.index) === String(n));
+    return el("span", "tag", g ? `GPU ${n} · ${g.name.replace(/^NVIDIA (GeForce )?/, "")}` : `GPU ${n}`);
+  });
+}
+// ---- GPUs for "Load a model": one tick box per card ------------------------------
+const SLOW = /4070/;  // the 4070 sits on PCIe x1: it only ever runs a model of its own
+function gpuPicker(cards, defaults) {
+  const box = $("gpuPick");
+  box.replaceChildren();
+  if (!cards.length) { box.append(el("span", "muted", "nvidia-smi not found: the server picks the GPUs.")); return; }
+  const wanted = (g) => defaults.some((d) => String(d) === String(g.index) || g.name.includes(String(d)) || g.uuid === d);
+  for (const g of cards) {
+    const lab = el("label", "gpu-tick");
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.value = String(g.index);
+    cb.dataset.slow = SLOW.test(g.name) ? "1" : "";
+    cb.checked = defaults.length ? wanted(g) : !cb.dataset.slow;
+    const dot = el("span", "dot");
+    dot.style.background = gpuColors[String(g.index)] || "var(--mute)";
+    lab.append(cb, dot, document.createTextNode(` GPU ${g.index} · ${g.name.replace(/^NVIDIA (GeForce )?/, "")}`));
+    box.append(lab);
+    cb.onchange = () => {  // never one model across the 4070 and a 3090
+      if (!cb.checked) return;
+      for (const o of box.querySelectorAll("input")) if (o !== cb && o.dataset.slow !== cb.dataset.slow) o.checked = false;
+    };
+  }
+}
+function pickedGpus() {
+  return [...$("gpuPick").querySelectorAll("input:checked")].map((x) => x.value);
+}
+
 function clearLight(dot, cls) {
+  dot.replaceChildren();
   dot.style.background = "";
   dot.className = cls;
 }
@@ -152,7 +203,7 @@ function render(s) {
     f.append(el("span", "tag", `${fmtCtx(o.context_length || 0)} context`),
              el("span", "tag", `KV ${o.cache_type_k || "f16"}`),
              el("span", "tag", `MoE in RAM ${o.n_cpu_moe || 0}`),
-             el("span", "tag", `GPU ${(i.gpu_indices || ["all"]).join(",")}`),
+             ...gpuTags(i.gpu_indices, st.gpus),
              el("span", "tag", i.engine_url.replace("http://", "")));
     if (i.load_seconds) f.append(el("span", "tag ok", `loaded in ${i.load_seconds}s`));
     d.append(f);
@@ -176,15 +227,17 @@ function render(s) {
   const pr = $("presets");
   pr.replaceChildren();
   pr.append(el("p", "why muted", p.auto_reason));
-  if (p.presets.some(x => !x.min_free_vram_gb && !x.min_free_ram_gb))
-    pr.append(el("p", "tag warn", "Some preset memory thresholds are zero. Their fit labels do not verify the selected model will fit."));
+  const unset = p.presets.filter(x => !x.min_free_vram_gb && !x.min_free_ram_gb).map(x => x.name);
+  if (unset.length)
+    pr.append(el("p", "note warn", `${unset.join(" and ")} ${unset.length > 1 ? "have" : "has"} no free-memory minimum set yet, so the panel can't tell whether ${unset.length > 1 ? "they fit" : "it fits"}. Running \`unsloth-mcp measure\` on your PC sets these.`));
   for (const x of p.presets) {
     const d = el("div", "preset" + (x.name === p.auto_would_pick ? " pick" : ""));
     const head = el("div", "head");
     head.append(el("h3", "", x.name),
-                el("span", `tag ${x.fits_now ? "ok" : "bad"}`, (!x.min_free_vram_gb && !x.min_free_ram_gb) ? "not verified" : (x.fits_now ? "threshold met" : "below threshold")));
+                el("span", `tag ${x.fits_now ? "ok" : "bad"}`, (!x.min_free_vram_gb && !x.min_free_ram_gb) ? "no minimum set" : (x.fits_now ? "threshold met" : "below threshold")));
     d.append(head, el("p", "", x.description),
-             el("p", "muted small", `Needs ${x.min_free_vram_gb} GB VRAM and ${x.min_free_ram_gb} GB RAM free.`));
+             el("p", "muted small", (!x.min_free_vram_gb && !x.min_free_ram_gb) ? "No free-memory minimum set yet."
+               : `Needs ${x.min_free_vram_gb} GB VRAM and ${x.min_free_ram_gb} GB RAM free.`));
     pr.append(d);
   }
 
@@ -208,7 +261,7 @@ function render(s) {
     none.value = "";
     ps.append(none);
     ps.value = s.defaults.preset;
-    $("gpus").value = (s.defaults.gpus || []).join(",");
+    gpuPicker(st.gpus || [], s.defaults.gpus || []);
     perGpu(st.gpus || [], s.models.models);
     firstLoad = false;
   }
@@ -309,7 +362,7 @@ $("loadBtn").onclick = async () => {
   btn.disabled = true;
   $("msg").textContent = "Starting…";
   const body = { instance: $("instance").value.trim() || "main", preset: $("preset").value,
-                 gpus: $("gpus").value.split(",").map((x) => x.trim()).filter(Boolean) };
+                 gpus: pickedGpus() };
   if ($("model").value) body.model = $("model").value;
   if ($("ctx").value) body.context_length = parseInt($("ctx").value, 10);
   try {

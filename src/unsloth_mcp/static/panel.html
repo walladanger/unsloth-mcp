@@ -57,10 +57,9 @@
       <h2>Load a model</h2>
       <label class="lbl" for="model">Model</label>
       <select id="model"></select>
-      <div class="grid2">
-        <div><label class="lbl" for="instance">Instance name</label><input id="instance" value="main"></div>
-        <div><label class="lbl" for="gpus">GPUs</label><input id="gpus" placeholder="3090"></div>
-      </div>
+      <label class="lbl" for="instance">Instance name</label><input id="instance" value="main">
+      <span class="lbl" id="gpusLbl">GPUs for this model (ticking two spreads one model across both)</span>
+      <div id="gpuPick" role="group" aria-labelledby="gpusLbl"></div>
       <label class="lbl" for="preset">Preset</label>
       <select id="preset"></select>
       <label class="lbl" for="ctx">Context length (optional, overrides the preset)</label>
