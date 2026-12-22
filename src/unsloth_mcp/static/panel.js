@@ -191,6 +191,11 @@ function render(s) {
     const lg = el("button", "ghost", "Logs");
     lg.onclick = () => showLogs(i.instance);
     btns.append(un, lg);
+    if (i.state === "ready" || i.state === "external") {
+      const sp = el("button", "ghost", "Speed test");
+      sp.onclick = () => runSpeed(i.instance, sp);
+      btns.append(sp);
+    }
     d.append(btns);
     inst.append(d);
   }
@@ -237,6 +242,8 @@ function render(s) {
     ps.dataset.default = s.defaults.preset ?? "auto";
     loader(st.gpus || [], s.models.models, s.defaults.gpus || [], s.defaults.model);
     lightsEditor(st.gpus || []);
+    onlineModels(st.gpus || []);
+    loadSpeed();
     firstLoad = false;
   }
 
@@ -349,6 +356,7 @@ async function loader(cards, models, defaults, defaultModel) {
     }
   }
   const picked = () => [...pick.querySelectorAll("input:checked")].map((x) => x.value);
+  window.loaderTicked = () => (mode === "each" ? [] : picked());
   const pickedCards = () => cards.filter((g) => picked().includes(String(g.index)));
 
   async function update() {
@@ -368,6 +376,7 @@ async function loader(cards, models, defaults, defaultModel) {
       : g ? `${GRADE[g.grade]}: needs about ${g.need_gb} GB, ${g.budget_gb} GB usable on the ticked cards. ${g.note}`
       : "";
     if (mixed) note.textContent += " (Test setup.)";
+    window.dispatchEvent(new Event("ticked-gpus"));
   }
 
   // "each": a tick, model and context per GPU
@@ -485,8 +494,10 @@ async function loader(cards, models, defaults, defaultModel) {
       if (sel.value) body.model = sel.value;
       if ($("ctx").value) body.context_length = parseInt($("ctx").value, 10);
       const r = await api("/api/load", body);
+      const test = cs.length > 2 || (cs.length > 1 && cs.some(isSlow))
+        ? "When it is ready, press Speed test in Loaded models to compare it with the 3090s alone." : "";
       msg.textContent = [r.preset_reason || (r.preset ? `Preset ${r.preset}.` : ""),
-                         r.warning || "", r.error || "Loading. Watch Loaded models."].filter(Boolean).join(" ");
+                         r.warning || "", r.error || "Loading. Watch Loaded models.", test].filter(Boolean).join(" ");
     } catch (e) { msg.textContent = e.message; }
     finally { setLabel(); refresh(); }
   };
@@ -580,4 +591,198 @@ async function lightsEditor(cards) {
   const pt = $("pulseToggle");
   pt.checked = data.pulse !== false;
   pt.onchange = () => save({ pulse: pt.checked });
+}
+
+// ---- speed results: tokens per second, kept with the GPUs each run used ----------------
+function drawSpeed(results) {
+  const box = $("speedRows");
+  box.replaceChildren();
+  if (!results.length) { box.append(el("span", "muted", "No results yet.")); return; }
+  const best = Math.max(...results.map((r) => r.gen_tokens_per_s || 0));
+  const t = el("table", "grid");
+  const head = el("tr");
+  for (const h of ["When", "Model", "GPUs", "Generate", "Prompt"]) head.append(el("th", "", h));
+  t.append(head);
+  for (const r of results) {
+    const tr = el("tr", r.gen_tokens_per_s === best ? "speed-best" : "");
+    const gpus = el("span", "speed-gpus");
+    for (const g of r.gpus || []) {
+      const d = el("span", "dot");
+      d.style.background = gpuColors[String(g.index)] || "var(--mute)";
+      d.dataset.gpu = String(g.index);
+      gpus.append(d, document.createTextNode(`${g.index}${g.slow ? " slow" : ""} `));
+    }
+    if (!(r.gpus || []).length) gpus.append(document.createTextNode("all"));
+    tr.append(el("td", "muted", r.time.slice(5, 16)), el("td", "", r.model.replace(/\.gguf$/, "")), el("td"),
+              el("td", "num", `${r.gen_tokens_per_s} tok/s`),
+              el("td", "num", r.prompt_tokens_per_s ? `${r.prompt_tokens_per_s} tok/s` : "–"));
+    tr.children[2].append(gpus);
+    tr.title = `${r.generated_tokens ?? "?"} tokens in ${r.seconds}s, context ${r.context_length ?? "?"}, ` +
+               `split ${r.tensor_split || "auto"}; measured by ${r.source}`;
+    t.append(tr);
+  }
+  box.append(t);
+}
+
+async function loadSpeed() {
+  try { drawSpeed((await api("/api/speed")).results || []); } catch (e) {}
+}
+
+async function runSpeed(instance, btn) {
+  btn.disabled = true;
+  btn.textContent = "Testing…";
+  try {
+    const r = await api("/api/speed", { instance });
+    drawSpeed(r.history || []);
+    $("msg").textContent = `${instance}: ${r.gen_tokens_per_s} tokens per second.`;
+    $("speed").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  } catch (e) { $("msg").textContent = e.message; }
+  finally { btn.disabled = false; btn.textContent = "Speed test"; }
+}
+
+// ---- online models: search Unsloth's GGUFs, grade them, download only after a confirm ----
+const gb = (n) => `${Number(n).toFixed(1)} GB`;
+
+function onlineModels(cards) {
+  const repos = $("onlineRepos"), quants = $("onlineQuants"), dl = $("dl");
+  let current = "";
+
+  async function search(q) {
+    repos.replaceChildren(el("span", "muted small", "Searching Hugging Face…"));
+    try {
+      const r = await api("/api/online?q=" + encodeURIComponent(q));
+      repos.replaceChildren();
+      if (!r.repos.length) { repos.append(el("span", "muted small", "No GGUF models match.")); return; }
+      const list = el("div", "repo-list");
+      for (const x of r.repos.slice(0, 20)) {
+        const b = el("button");
+        b.type = "button";
+        b.append(el("span", "", x.repo.split("/")[1]), el("span", "muted small", `${(x.downloads / 1000).toFixed(0)}K downloads`));
+        b.onclick = () => { for (const o of list.children) o.classList.toggle("on", o === b); show(x.repo); };
+        list.append(b);
+      }
+      repos.append(list);
+    } catch (e) { repos.replaceChildren(el("p", "err", e.message)); }
+  }
+
+  async function show(repo) {
+    current = repo;
+    const ticked = (window.loaderTicked && window.loaderTicked()) || [];
+    quants.replaceChildren(el("span", "muted small", `Reading ${repo}…`));
+    try {
+      const r = await api(`/api/online?repo=${encodeURIComponent(repo)}&gpus=${ticked.join(",")}`);
+      if (repo !== current) return;
+      const names = (ids) => (ids.length ? `GPU ${ids.join("+")}` : "RAM only");
+      quants.replaceChildren(el("p", "muted small",
+        ticked.length ? `Graded for ${names(ticked)}, as ticked in Load models. "Best GPUs" is where it fits best on this PC.`
+                      : `Graded for where each one fits best on this PC. Tick GPUs in Load models to grade for those instead.`));
+      const tagFor = (g) => el("span", `tag ${g.grade === "fits" ? "ok" : g.grade === "oom" ? "bad" : "warn"}`, GRADE[g.grade]);
+      const t = el("table", "grid");
+      const head = el("tr");
+      for (const h of ["Quant", "Size", "Fit", "Best GPUs", ""]) head.append(el("th", "", h));
+      t.append(head);
+      const helpers = [];
+      for (const q of r.quants) {
+        const tr = el("tr", q.helper ? "helper" : "");
+        const g = q.grade || q.pick;
+        const gradeCell = el("td");
+        if (g) gradeCell.append(tagFor(g));
+        const pickCell = el("td", "small nowrap", q.helper ? "helper file" : q.pick ? names(q.pick.gpus) : "");
+        if (q.pick) pickCell.title = q.pick.why;
+        const act = el("td", "nowrap");
+        if (q.local) act.append(el("span", "tag ok", "on this PC"));
+        else {
+          const b = el("button", "ghost", "Download…");
+          b.onclick = () => plan(repo, q.quant);
+          act.append(b);
+        }
+        tr.append(el("td", "nowrap", q.quant), el("td", "num nowrap", gb(q.size_gb)), gradeCell, pickCell, act);
+        if (q.helper) { tr.hidden = true; helpers.push(tr); }
+        t.append(tr);
+      }
+      const wrap = el("div", "quant-wrap");
+      wrap.append(t);
+      quants.append(wrap);
+      if (helpers.length) {
+        const more = el("button", "link", `Show ${helpers.length} helper files (MTP / DFlash drafts)`);
+        more.type = "button";
+        more.onclick = () => { for (const h of helpers) h.hidden = false; more.remove(); };
+        quants.append(more);
+      }
+    } catch (e) { quants.replaceChildren(el("p", "err", e.message)); }
+  }
+
+  async function plan(repo, quant, folder) {
+    dl.hidden = false;
+    dl.replaceChildren(el("span", "muted small", "Checking size and disk space…"));
+    try {
+      const [p, st] = await Promise.all([api("/api/download", { repo, quant, folder }), api("/api/download")]);
+      const box = el("div", "dl-box");
+      box.append(el("strong", "", `${repo.split("/")[1]} · ${p.quant}`),
+                 el("p", "", `Size ${gb(p.size_gb)} in ${p.files.length} file${p.files.length > 1 ? "s" : ""}` +
+                   (p.already_have_gb ? `, ${gb(p.already_have_gb)} already here (resumes)` : "") + "."),
+                 el("p", "small", `Saves to ${p.dest_dir}`),
+                 el("p", `small ${p.disk_ok ? "muted" : "err"}`, `${gb(p.disk_free_gb)} free on that drive` +
+                   (p.disk_ok ? "." : `: not enough for ${gb(p.to_download_gb)}.`)));
+      const row = el("div", "row2");
+      if ((st.folders || []).length > 1) {
+        const f = document.createElement("select");
+        f.setAttribute("aria-label", "Download folder");
+        for (const x of st.folders) f.add(new Option(x, x));
+        f.value = p.folder;
+        f.onchange = () => plan(repo, quant, f.value);
+        row.append(f);
+      }
+      const go = el("button", "pri", `Download ${gb(p.to_download_gb)}`);
+      go.disabled = !p.disk_ok || p.to_download_gb <= 0;
+      if (p.to_download_gb <= 0) go.textContent = "Already downloaded";
+      go.onclick = async () => {
+        go.disabled = true;
+        try { await api("/api/download", { repo, quant, folder: p.folder, confirm_bytes: p.size_bytes }); poll(); }
+        catch (e) { box.append(el("p", "err", e.message)); go.disabled = false; }
+      };
+      const no = el("button", "ghost", "Cancel");
+      no.onclick = () => { dl.hidden = true; dl.replaceChildren(); };
+      row.append(go, no);
+      box.append(row);
+      dl.replaceChildren(box);
+    } catch (e) { dl.replaceChildren(el("p", "err", e.message)); }
+  }
+
+  async function poll() {
+    let st;
+    try { st = await api("/api/download"); } catch (e) { return; }
+    if (st.state === "idle") return;
+    dl.hidden = false;
+    const box = el("div", "dl-box");
+    const pct = st.total_bytes ? (100 * st.done_bytes) / st.total_bytes : 0;
+    const left = st.bytes_per_s ? Math.round((st.total_bytes - st.done_bytes) / st.bytes_per_s / 60) : null;
+    const label = { downloading: `Downloading ${pct.toFixed(1)}%`, verifying: "Checking the file…",
+                    done: "Downloaded", failed: "Download failed", cancelled: "Download stopped" }[st.state] || st.state;
+    box.append(el("strong", "", `${st.repo.split("/")[1]} · ${st.quant}`),
+               meter(label, st.done_bytes / 1e9, st.total_bytes / 1e9));
+    if (st.state === "downloading")
+      box.append(el("p", "muted small", `${(st.bytes_per_s / 1e6).toFixed(0)} MB/s` + (left !== null ? ` · about ${left} min left` : "")));
+    if (st.error) box.append(el("p", "err", st.error));
+    if (st.state === "done") box.append(el("p", "muted small", `Saved in ${st.dest_dir}. It is now in the Model list (reload the page).`));
+    if (st.state === "cancelled") box.append(el("p", "muted small", "The partial file is kept; downloading it again resumes."));
+    const row = el("div", "row2");
+    if (st.state === "downloading" || st.state === "verifying") {
+      const stop = el("button", "ghost", "Stop");
+      stop.onclick = () => api("/api/download", { cancel: true });
+      row.append(stop);
+    } else {
+      const ok = el("button", "ghost", "Close");
+      ok.onclick = () => { dl.hidden = true; dl.replaceChildren(); };
+      row.append(ok);
+    }
+    box.append(row);
+    dl.replaceChildren(box);
+    if (st.state === "downloading" || st.state === "verifying") setTimeout(poll, 1000);
+  }
+
+  $("onlineForm").onsubmit = (e) => { e.preventDefault(); search($("onlineQ").value); };
+  window.addEventListener("ticked-gpus", () => { if (current) show(current); });
+  search("");
+  poll();  // a download started earlier (or from another tab) keeps showing its progress
 }

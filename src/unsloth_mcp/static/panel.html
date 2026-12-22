@@ -51,6 +51,11 @@
       <h2>Connect your apps</h2>
       <div id="conn"><span class="muted">Nothing loaded.</span></div>
     </section>
+    <section class="card" id="speed">
+      <h2>Speed results</h2>
+      <p class="muted small">Press <b>Speed test</b> on a loaded model. Each result keeps its GPUs, so a three-card test can be compared with the two 3090s.</p>
+      <div id="speedRows"><span class="muted">No results yet.</span></div>
+    </section>
   </div>
   <div class="col">
     <section class="card" id="loader">
@@ -78,6 +83,17 @@
       <div id="eachForm" hidden><div id="tripleRows"></div></div>
       <button id="loadBtn" class="pri">Load</button>
       <div id="msg" class="muted" role="status"></div>
+    </section>
+    <section class="card" id="online">
+      <h2>Online models</h2>
+      <p class="muted small" id="onlineHelp">Unsloth's GGUF models on Hugging Face. Grades are for the GPUs ticked in Load models. Nothing downloads until you confirm the size and folder.</p>
+      <form id="onlineForm" class="row2" role="search">
+        <input id="onlineQ" type="search" placeholder="Search, e.g. Qwen, gemma, 27B" aria-label="Search online models">
+        <button type="submit">Search</button>
+      </form>
+      <div id="onlineRepos"></div>
+      <div id="onlineQuants"></div>
+      <div id="dl" hidden></div>
     </section>
     <section class="card">
       <h2>Presets right now</h2>

@@ -102,11 +102,21 @@ class McpConfig:
 
 
 @dataclass
+class OnlineConfig:
+    enabled: bool = True  # list Hugging Face models in the panel and the list_online_models tool
+    authors: list[str] = field(default_factory=lambda: ["unsloth"])  # whose GGUF repos to list
+    # MCP clients (agents) may start a download themselves. Off: they can only plan one, and
+    # the user starts it in the panel after seeing its size and folder.
+    allow_agent_downloads: bool = False
+
+
+@dataclass
 class Config:
     engine: EngineConfig = field(default_factory=EngineConfig)
     defaults: LoadDefaults = field(default_factory=LoadDefaults)
     model_dirs: list[str] = field(default_factory=list)
     mcp: McpConfig = field(default_factory=McpConfig)
+    online: OnlineConfig = field(default_factory=OnlineConfig)
     presets: dict[str, Preset] = field(default_factory=default_presets)
 
 
@@ -181,6 +191,7 @@ def load_config(path: str | Path | None = None) -> Config:
         _apply(cfg.engine, data.get("engine", {}), "engine")
         _apply(cfg.defaults, data.get("defaults", {}), "defaults")
         _apply(cfg.mcp, data.get("mcp", {}), "mcp")
+        _apply(cfg.online, data.get("online", {}), "online")
         cfg.mcp.gpu_colors = _gpu_colors(cfg.mcp.gpu_colors)
         cfg.model_dirs = list(data.get("models", {}).get("dirs", cfg.model_dirs))
         if "presets" in data:
