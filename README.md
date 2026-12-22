@@ -68,6 +68,16 @@ also add more presets; "auto" checks them in file order. You can force one with
 `load_model(preset="full")` or from the panel, and any setting passed explicitly, such as
 `context_length`, overrides the preset.
 
+### One model per GPU
+
+Besides one big model over both 3090s, you can run a separate model on each card. In the
+panel's "One model per GPU" card, tick the GPUs (the two 3090s by default; the 4070 too if
+you want a third model), pick a model and context for each, then Load two (or Load all
+three). Each model gets its own port, and the built-in `single` preset (64K context, q8 KV,
+no MTP) keeps the big-model presets off small models. The tray's "Load last
+one-model-per-GPU setup" starts the same setup again. A 24 GB card fits models up to about
+18 GB with room for context; MCP clients can do the same with `three_gpu_profile`.
+
 ### Measuring the thresholds on your PC
 
 Close the MCP server and Unsloth Studio first, so nothing else holds the GPUs, then run:

@@ -205,3 +205,11 @@ main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;padding
 .kv button{min-height:28px;padding:2px 8px;font-size:12px}
 
 pre{font:12px/1.45 var(--mono);background:var(--bg);border:1px solid var(--line);border-radius:var(--r-sm);padding:10px;max-height:320px;overflow:auto;white-space:pre-wrap;margin:0}
+
+/* one model per GPU */
+#tripleRows{display:grid;grid-template-columns:1fr;gap:6px;margin:8px 0 12px}
+#tripleRows .pg-card{display:flex;align-items:center;gap:8px;font-weight:600;margin-top:6px}
+#tripleRows .pg-card.off{color:var(--mute)}
+#tripleRows select,#tripleRows input[type=number]{width:100%}
+#tripleRows .pg-card{justify-content:flex-start}
+#tripleRows .pg-card input[type=checkbox]{width:16px;height:16px;min-height:0;padding:0;margin:0;flex:none;accent-color:var(--acc)}

@@ -54,6 +54,17 @@ cache_type_k = "q4_0"
 cache_type_v = "q4_0"
 n_cpu_moe = 4
 
+[presets.single]                 # one smaller model per card ("One model per GPU" in the panel)
+description = "A smaller model on one card: 64K context, q8 KV cache, no MTP or engram offload."
+auto = false                     # only when named: "auto" never picks it for the big model
+context_length = 65536
+cache_type_k = "q8_0"
+cache_type_v = "q8_0"
+n_cpu_moe = 0
+mtp = false
+offload_engram = false
+parallel = 1
+
 [mcp]
 host = "127.0.0.1"
 port = 8765                      # MCP endpoint: http://127.0.0.1:8765/mcp

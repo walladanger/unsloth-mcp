@@ -100,7 +100,8 @@ def test_presets_from_config_and_choice(tmp_path: Path):
     from unsloth_mcp.presets import choose_preset
 
     cfg = Config()
-    assert list(cfg.presets) == ["full", "lean"]  # built-in
+    assert list(cfg.presets) == ["full", "lean", "single"]  # built-in
+    assert not cfg.presets["single"].auto  # per-card only: auto never picks it
     assert choose_preset(cfg, 47.5, 40)[0].name == "full"
     assert choose_preset(cfg, 40.0, 40)[0].name == "lean"
     assert choose_preset(cfg, 47.5, 10)[0].name == "lean"  # not enough RAM for full
@@ -114,6 +115,11 @@ def test_presets_from_config_and_choice(tmp_path: Path):
     assert list(cfg.presets) == ["big", "small"]
     pick, why = choose_preset(cfg, 10, 10)
     assert pick.name == "small" and "no preset fits" in why
+    # a preset marked auto = false is never the fallback either
+    p.write_text('[presets.big]\nmin_free_vram_gb = 40\n[presets.card]\nauto = false\n'
+                 'context_length = 500\n')
+    cfg = load_config(p)
+    assert not cfg.presets["card"].auto and choose_preset(cfg, 10, 10)[0].name == "big"
     p.write_text('[presets.x]\ncontext = 5\n')
     with pytest.raises(ValueError):
         load_config(p)

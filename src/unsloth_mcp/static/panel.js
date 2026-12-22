@@ -209,40 +209,7 @@ function render(s) {
     ps.append(none);
     ps.value = s.defaults.preset;
     $("gpus").value = (s.defaults.gpus || []).join(",");
-    if (st.gpus?.length >= 3) {
-      const rows = ["A", "B", "C"].map((slot, index) => {
-        const label = el("strong", "", "GPU " + slot);
-        label.style.color = ["#38bdf8", "#a78bfa", "#f87171"][index];
-        const gpu = document.createElement("select");
-        for (const card of st.gpus) gpu.add(new Option(card.name + " · " + card.bus, card.uuid));
-        gpu.selectedIndex = index;
-        const model = document.createElement("select");
-        model.add(new Option("Select local model", ""));
-        for (const m of s.models.models) model.add(new Option(m.name + " · " + m.size_gb + " GB", m.path));
-        const ctx = document.createElement("input");
-        ctx.type = "number";
-        ctx.value = "32768";
-        gpu.setAttribute("aria-label", slot + " device");
-        model.setAttribute("aria-label", slot + " model");
-        ctx.setAttribute("aria-label", slot + " context tokens");
-        $("tripleRows").append(label, gpu, model, ctx);
-        return () => ({uuid: gpu.value, model: model.value, context: Number(ctx.value)});
-      });
-      const button = $("tripleLoad"), status = $("tripleStatus");
-      button.disabled = false;
-      button.onclick = async () => {
-        button.disabled = true;
-        const assignments = rows.map(read => read());
-        try {
-          const plan = await api("/api/triple", {assignments, preview:true});
-          if (!confirm(plan.note + " Start three local models?")) return;
-          status.textContent = "Starting in sequence. Check Loaded models for progress.";
-          await api("/api/triple", {assignments, preview:false});
-          status.textContent = "Three endpoints ready.";
-        } catch (error) { status.textContent = error.message; }
-        finally { button.disabled = false; refresh(); }
-      };
-    } else $("tripleStatus").textContent = "Three visible NVIDIA devices required.";
+    perGpu(st.gpus || [], s.models.models);
     firstLoad = false;
   }
 
@@ -261,6 +228,59 @@ function render(s) {
     c.append(d);
   }
   if (!s.connections.models.length) c.append(el("span", "muted", "Nothing loaded."));
+}
+
+// ---- one model per GPU: two rows (one on each 3090) or three (plus the 4070) ----------
+async function perGpu(cards, models) {
+  const rowsBox = $("tripleRows"), button = $("tripleLoad"), status = $("tripleStatus");
+  if (cards.length < 2) { status.textContent = "Two or more NVIDIA GPUs needed."; return; }
+  let last = [];
+  try { last = (await api("/api/triple/last")).assignments || []; } catch (e) {}
+  const rows = cards.slice(0, 3).map((card, index) => {
+    const prev = last.find((a) => a.uuid === card.uuid);
+    const use = document.createElement("input");
+    use.type = "checkbox";
+    // default: the two 3090s; the 4070 only when it was used last time
+    use.checked = prev ? true : !last.length && !/4070/.test(card.name) && index < 2;
+    const label = el("label", "pg-card");
+    const dot = el("span", "dot");
+    dot.style.background = gpuColors[String(card.index)] || "var(--mute)";
+    label.append(use, dot, document.createTextNode(` GPU ${card.index} · ${card.name.replace(/^NVIDIA (GeForce )?/, "")}`));
+    const model = document.createElement("select");
+    model.add(new Option("Select local model", ""));
+    for (const m of models) if (!m.helper) model.add(new Option(`${m.name} · ${m.size_gb} GB`, m.path));
+    if (prev) model.value = prev.model;
+    const ctx = document.createElement("input");
+    ctx.type = "number";
+    ctx.value = String(prev?.context || 65536);
+    use.setAttribute("aria-label", `use GPU ${card.index}`);
+    model.setAttribute("aria-label", `GPU ${card.index} model`);
+    ctx.setAttribute("aria-label", `GPU ${card.index} context tokens`);
+    rowsBox.append(label, model, ctx);
+    const sync = () => { model.disabled = ctx.disabled = !use.checked; label.classList.toggle("off", !use.checked); };
+    use.onchange = () => { sync(); setLabel(); };
+    sync();
+    return { use, read: () => ({ uuid: card.uuid, model: model.value, context: Number(ctx.value) }) };
+  });
+  const chosen = () => rows.filter((r) => r.use.checked).map((r) => r.read());
+  const setLabel = () => {
+    const n = chosen().length;
+    button.textContent = n === 3 ? "Load all three" : n === 2 ? "Load two" : "Pick two or three GPUs";
+    button.disabled = n < 2;
+  };
+  setLabel();
+  button.onclick = async () => {
+    button.disabled = true;
+    const assignments = chosen();
+    try {
+      const plan = await api("/api/triple", { assignments, preview: true });
+      if (!confirm(`${plan.note} Start ${assignments.length} local models, one per GPU?`)) return;
+      status.textContent = "Starting in sequence. Check Loaded models for progress.";
+      await api("/api/triple", { assignments, preview: false });
+      status.textContent = `${assignments.length} endpoints ready.`;
+    } catch (error) { status.textContent = error.message; }
+    finally { setLabel(); refresh(); }
+  };
 }
 
 async function refresh() {

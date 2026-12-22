@@ -257,6 +257,18 @@ class TrayController:
             raise RuntimeError(data.get("error", f"load failed ({r.status_code})"))
         return data
 
+    def load_per_gpu(self) -> dict[str, Any]:
+        """Reload the last one-model-per-GPU setup that was started from the panel."""
+        last = httpx.get(f"{self.base}/api/triple/last", timeout=10).json().get("assignments")
+        if not last:
+            raise RuntimeError("No one-model-per-GPU setup yet: start one from the control panel.")
+        r = httpx.post(f"{self.base}/api/triple", json={"assignments": last, "preview": False},
+                       timeout=60 + 300 * len(last))
+        data = r.json()
+        if r.status_code >= 400:
+            raise RuntimeError(data.get("error", f"load failed ({r.status_code})"))
+        return data
+
     def unload(self) -> dict[str, Any]:
         r = httpx.post(f"{self.base}/api/unload", json={}, timeout=60)
         return r.json()
@@ -347,8 +359,12 @@ def build_menu(pystray, ctl: TrayController):
     def loader(name: str):
         return lambda: _safe(ctl.load, name)  # pystray wants 0, 1 or 2 parameters
 
-    for name in ctl.cfg.presets:
-        items.append(pystray.MenuItem(f"Load model ({name})", loader(name)))
+    for name, preset in ctl.cfg.presets.items():
+        if preset.auto:  # "single" is for one-model-per-GPU loads, below
+            items.append(pystray.MenuItem(f"Load model ({name})", loader(name)))
+    items.append(pystray.MenuItem(  # can take minutes, so off the tray's own thread
+        "Load last one-model-per-GPU setup",
+        lambda: threading.Thread(target=_safe, args=(ctl.load_per_gpu,), daemon=True).start()))
     items += [
         pystray.MenuItem("Unload all models", lambda: _safe(ctl.unload)),
         pystray.Menu.SEPARATOR,

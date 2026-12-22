@@ -183,7 +183,7 @@ def run_measure(cfg: Config, *, presets: list[str] | None, model: str | None,
                  "it to [models] dirs in config.toml, or pass --model with its path.")
         else:
             report["model_path"] = spec
-            names = presets or list(cfg.presets)
+            names = presets or [n for n, p in cfg.presets.items() if p.auto]  # "single" is per-card
             unknown = [n for n in names if n not in cfg.presets]
             if unknown:
                 _say(f"Unknown preset(s): {', '.join(unknown)}. Presets: {', '.join(cfg.presets)}")
