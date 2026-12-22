@@ -220,7 +220,7 @@ pre{font:12px/1.45 var(--mono);background:var(--bg);border:1px solid var(--line)
 #tripleRows .pg-card.off{color:var(--mute)}
 #tripleRows select,#tripleRows input[type=number]{width:100%}
 #tripleRows .pg-card{justify-content:flex-start}
-#tripleRows .pg-card input[type=checkbox]{width:16px;height:16px;min-height:0;padding:0;margin:0;flex:none;accent-color:var(--acc)}
+#tripleRows .pg-card input[type=checkbox]{width:13px;height:13px;min-height:0;padding:0;margin:0;flex:none;accent-color:var(--acc)}
 
 .modes{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:4px 0 8px}
 .modes button{font-size:13px;line-height:1.25;padding:8px 6px;min-height:52px;text-align:center}
@@ -247,7 +247,7 @@ button.link{background:none;border:0;padding:0;min-height:0;color:var(--acc-ink,
 .swatches button{width:26px;height:26px;min-height:0;padding:0;border-radius:50%;border:2px solid var(--line)}
 .swatches button:hover{transform:scale(1.12)}
 #lights .row2{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px}
-input[type=checkbox],input[type=radio]{width:16px;height:16px;min-height:0;padding:0;margin:0 6px 0 0;vertical-align:middle;accent-color:var(--acc)}
+input[type=checkbox],input[type=radio]{width:13px;height:13px;min-height:0;padding:0;margin:0 6px 0 0;vertical-align:middle;accent-color:var(--acc)}
 
 /* online models, downloads and speed results */
 #onlineForm input{flex:1;min-width:0}
@@ -270,3 +270,5 @@ table.grid tr.helper td{color:var(--mute)}
 table.grid .nowrap{white-space:nowrap}
 /* cards scrolled into view stop below the sticky top bar instead of under it */
 .card{scroll-margin-top:84px}
+/* GPU picks in Load models: smaller ticks and dots than the status lights */
+#tripleRows .pg-card .dot,#gpuPick .gpu-tick .dot{width:10px;height:10px}
