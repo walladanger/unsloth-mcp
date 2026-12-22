@@ -175,14 +175,14 @@ def test_gpu_colors_config(tmp_path: Path):
             load_config(p)
 
 
-def _sparse(path: Path, gb: float) -> None:
+def _small(path: Path, gb: float) -> None:
+    # a few KB standing for `gb`: real sizes would fill the CI disk (NTFS isn't sparse)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "wb") as f:
-        f.truncate(int(gb * 1e9))
+    path.write_bytes(b"x" * int(gb * 100))
 
 
 def test_resolve_skips_helpers_and_duplicate_copies(tmp_path: Path):
-    # the layout `unsloth-mcp measure` found on the real PC (sizes in GB, sparse files)
+    # the layout `unsloth-mcp measure` found on the real PC (tiny stand-in files)
     from unsloth_mcp.models import resolve_model, scan_model_dirs
     files = {
         "Qwen4/dflash-Qwen4-35B-A3B-Q4_K_M.gguf": 0.24,
@@ -198,7 +198,7 @@ def test_resolve_skips_helpers_and_duplicate_copies(tmp_path: Path):
         "Qwen3.8-27B-GGUF/Qwen3.8-27B-Q8_0.gguf": 29.05,
     }
     for rel, gb in files.items():
-        _sparse(tmp_path / rel, gb)
+        _small(tmp_path / rel, gb)
     dirs = [str(tmp_path)]
     helpers = {m.name for m in scan_model_dirs(dirs) if m.helper}
     assert helpers == {"dflash-Qwen4-35B-A3B-Q4_K_M", "mtp-Qwen4-35B-A3B-Q8_0",
@@ -212,4 +212,4 @@ def test_resolve_skips_helpers_and_duplicate_copies(tmp_path: Path):
         resolve_model("Qwen4-35B-A3B", dirs)
     msg = str(e.value)
     assert "matches 2 local models" in msg and "mtp-" not in msg and "dflash" not in msg
-    assert "lmstudio-community" not in msg and "Qwen4-35B-A3B-Q8_0  (59.99 GB)" in msg
+    assert "lmstudio-community" not in msg and "Qwen4-35B-A3B-Q8_0  (" in msg
