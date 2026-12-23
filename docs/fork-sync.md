@@ -8,7 +8,8 @@ your PC stays as it is until you update it yourself.
 | Branch in the fork | What the job does |
 | --- | --- |
 | `main` | Kept as an exact copy of Unsloth's `main`. Don't commit to it or merge Dependabot's pull requests into it. |
-| `feat/walladanger-production-edit` | Your version. Gets the new Unsloth code only if it merges cleanly and Studio's MCP loading and GPU placement tests pass. |
+| `walladanger/production` | Your version. Gets the new Unsloth code only if it merges cleanly and Studio's MCP loading and GPU placement tests pass. |
+| `feat/walladanger-production-edit` | Not touched by the job. It feeds your [pull request to Unsloth](https://github.com/unslothai/unsloth/pull/25034), and anything pushed to it shows up there, so put your own changes on `walladanger/production` instead. |
 | `upstream-update` | Exists only while an update needs help. It feeds the pull request described below. |
 
 When an update conflicts with your changes, or breaks those tests, your version is left alone. The job opens a
