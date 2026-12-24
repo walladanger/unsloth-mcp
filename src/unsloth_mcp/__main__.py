@@ -2,6 +2,7 @@
 
   unsloth-mcp [--config PATH] [--stdio]     run the MCP server and control panel
   unsloth-mcp measure [--preset NAME ...]   load each preset once and report memory and speed
+  unsloth-mcp delegate --task FILE ...      give the local model a small coding job, get a patch
   unsloth-mcp get-unsloth-logo              download Unsloth's logo for the Unsloth styles
   unsloth-mcp add-style FOLDER_OR_FILE      add a design system to the control panel
   unsloth-mcp pack-style FOLDER [-o FILE]   pack a design system and its fonts into one file
@@ -102,6 +103,9 @@ def _main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["measure"]:
         return measure_main(argv[1:])
+    if argv[:1] == ["delegate"]:
+        from .worker import delegate_main
+        return delegate_main(argv[1:])
     if argv[:1] == ["get-unsloth-logo"]:
         return get_logo_main()
     if argv[:1] in (["add-style"], ["pack-style"]):

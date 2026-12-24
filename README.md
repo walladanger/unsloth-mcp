@@ -8,6 +8,9 @@ Omit the GPU flag to retain configured GPU settings. The override lasts for this
 Keep the flags in your launcher to reuse it. Your TOML and autoload choice stay unchanged.
 Use `load_model` without overrides if the instance is idle, then check `server_status`.
 
+To give the local model a small coding job in a repository and get back a tested patch to review,
+use [`unsloth-mcp delegate`](docs/local-worker.md).
+
 For independent local drafts, call `chat` with a focused `prompt` and a `coding_role`
 of `gui`, `engine` or `packaging`. Send only relevant snippets without credentials.
 Serialize calls on a single slot. The caller tracks progress, handles BLOCKED replies,
