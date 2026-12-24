@@ -45,7 +45,7 @@
   }
 
   // ---- Tabs: a card's data-tab says where it goes; a card without one goes in System ----
-  const TABS = [["run", "Run"], ["find", "Find models"], ["apps", "Apps and speed"], ["system", "System"]];
+  const TABS = [["run", "Run"], ["find", "Find models"], ["training", "Fine-tune"], ["apps", "Apps and speed"], ["system", "System"]];
   const tabOf = (card) => (TABS.some(([id]) => id === card.dataset.tab) ? card.dataset.tab : "system");
   const cards = () => [...main.querySelectorAll(".col > .card")];
   const nav = document.createElement("nav"), set = document.createElement("div"), mark = document.createElement("span");

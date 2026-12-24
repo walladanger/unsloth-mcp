@@ -127,6 +127,30 @@ MCP clients get `list_online_models`, `download_model` and `download_status`. By
 plan's exact `size_bytes` as `confirm_bytes`). `[online] authors` sets whose repos are listed
 (default `["unsloth"]`), and `[online] enabled = false` turns the card off.
 
+### Fine-tuning
+
+Training runs inside the Unsloth Studio app; the **Fine-tuning** card and the training tools
+watch and control it through Studio's own API. The card shows each step the first time:
+
+1. Open Unsloth Studio. The card finds it on ports 8888 to 8908 (or set `[studio] url`).
+2. In Studio, go to Settings > API & Deploy, press **Create token** and leave it on Full access.
+3. Paste the token into the card. Studio checks it, then it is kept as plain text in
+   `~/.unsloth-mcp/studio_key.json`, on this PC only. **Disconnect from Studio** forgets it.
+
+Then choose a model, the examples to learn from and a length, and press **Review the run**. For
+a first try, keep the smallest model, the practice data and the quick test. When a run is done,
+**Save it for chatting** turns it into a GGUF that Studio's chat can load.
+
+An MCP client can't start a run. `start_training` puts a request in the panel with the model,
+dataset, settings, Studio's memory estimate and the loaded models it would unload. Nothing
+happens until you press **Start training**. Then the models on those GPUs are unloaded and
+the run starts. While it runs, unsloth-mcp refuses to load a model on the same GPUs. (That only
+covers runs started from the panel, not ones you start in Studio itself.) Like the rest of the
+panel, the Start button has no password: a program with full access to your PC could press it.
+
+Stopping a run saves it so far. Exports go to a new folder in Studio's exports folder and are
+never uploaded. On Windows, Studio trains across two GPUs by splitting the layers between them.
+
 ### Speed tests
 
 "Speed test" on a loaded model sends one fixed prompt and records generation and prompt
@@ -207,6 +231,12 @@ tools is planned in [docs/monitor-verification.md](docs/monitor-verification.md)
 | `chat` | Chat request to an instance, with Qwen thinking on or off |
 | `complete` | Raw text completion |
 | `get_logs` | An instance's recent engine output, for when a load fails |
+| `training_status` | The fine-tuning run in Unsloth Studio: step, loss, time left, and what became of the last request |
+| `list_training_runs` | Past runs, or one run's settings and loss curve |
+| `list_datasets` | Datasets Studio has on this PC, or a check of one dataset's format |
+| `start_training` | Asks you to start a run; it waits in the panel until you press Start |
+| `stop_training` | Stop the run and save it so far, or take back a request |
+| `list_checkpoints`, `export_model`, `export_status` | Export a trained model to GGUF, merged 16-bit or LoRA files on this PC |
 | `connection_info` | OpenAI and Anthropic base URLs and model id for each loaded model |
 
 ## One big model or two smaller ones

@@ -88,3 +88,8 @@ enabled = true                   # list Unsloth's GGUFs on Hugging Face in the p
 authors = ["unsloth"]            # whose GGUF repos to list and allow downloading
 allow_agent_downloads = false    # true: MCP clients may start a download (after a size check);
                                  # false: they only plan one, and you start it in the panel
+
+[studio]                         # fine-tuning, which runs in the Unsloth Studio app
+url = ""                         # empty: find Studio on this PC (ports 8888 to 8908)
+api_key = ""                     # easier: paste the token in the panel's Fine-tuning card, which wins
+                                 # over this and over the UNSLOTH_STUDIO_API_KEY environment variable
