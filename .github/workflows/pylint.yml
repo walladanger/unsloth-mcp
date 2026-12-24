@@ -45,7 +45,7 @@ jobs:
       - name: Install the project and pinned Pylint
         run: |
           python -m pip install "pip>=26.2" "setuptools>=84.1.0"
-          python -m pip install ".[test,tray]" "pylint==4.2.0"
+          python -m pip install ".[test,tray,monitor]" "pylint==4.2.0"
       - name: Fail on Pylint errors in the package, tests and scripts
         run: pylint --errors-only $(git ls-files 'src/*.py' 'tests/*.py' 'scripts/*.py')
       - name: Report full Pylint findings without blocking

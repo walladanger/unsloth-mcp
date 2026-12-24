@@ -82,7 +82,7 @@ class Nvml:
             return call(*args)
         except self.n.NVMLError as exc:
             # one missing sensor is normal; a lost driver means every handle is dead
-            if exc.value in (self.n.NVML_ERROR_UNINITIALIZED, self.n.NVML_ERROR_GPU_IS_LOST,
+            if getattr(exc, "value", None) in (self.n.NVML_ERROR_UNINITIALIZED, self.n.NVML_ERROR_GPU_IS_LOST,
                              self.n.NVML_ERROR_DRIVER_NOT_LOADED):
                 raise
             return None
