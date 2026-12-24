@@ -275,6 +275,37 @@ table.grid .nowrap{white-space:nowrap}
 /* GPU picks in Load models: smaller ticks and dots than the status lights */
 #tripleRows .pg-card .dot,#gpuPick .gpu-tick .dot{width:10px;height:10px}
 
+/* fine-tuning */
+.train-kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:8px 0;font-size:14px}
+.train-kv dd{margin:0;overflow-wrap:anywhere}
+.loss-chart{display:block;width:100%;height:auto;margin-top:8px;touch-action:pan-y}
+.loss-chart text{fill:var(--mute);font-size:11px}
+.loss-chart .grid{stroke:var(--line);stroke-width:1}
+.loss-chart .line{fill:none;stroke:var(--fill);stroke-width:2;stroke-linejoin:round}
+.loss-chart .cross{stroke:var(--mute);stroke-width:1}
+.loss-chart .pt{fill:var(--fill);stroke:var(--panel);stroke-width:2}
+.loss-tip{margin:2px 0 8px}
+#trainRequest .dl-box{margin:0 0 14px}
+#training h3{font-size:16px;margin:18px 0 0}
+#training form .pri,#newPeek{margin-top:10px}
+#training input+p,#training select+p{margin:6px 0 0}
+#newModelOther,#newDataOther{margin-top:6px}
+.setup{list-style:none;counter-reset:s;margin:14px 0 0;padding:0;display:grid;gap:16px}
+.setup[hidden]{display:none}
+.setup>li{counter-increment:s;position:relative;padding-left:40px}
+.setup>li::before{content:counter(s);position:absolute;left:0;top:-3px;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;border:2px solid var(--line);font-weight:700;font-size:14px}
+.setup>li.now::before{border-color:var(--sel);background:var(--sel-bg)}
+.setup>li.done::before{content:"✓";border-color:var(--ok);color:var(--ok)}
+.setup>li:not(.now,.done){opacity:.6}
+.setup p{margin:4px 0 0}
+.setup .row2{display:flex;gap:8px;margin-top:8px}
+.setup .row2 button{flex:none}
+.setup a{color:var(--sel)}
+#training .err:empty{display:none}
+#training .setup .pri{margin-top:0}
+.save-row{display:flex;gap:8px;margin-top:8px}
+.save-row button{flex:none}
+.sample{white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;margin:8px 0;padding:10px;font-size:12px;background:var(--panel2);border:1px solid var(--line);border-radius:var(--r-sm)}
 /* a style with --layout:bridge gets the GPU gauges full width above the columns */
 #memory.bridge{grid-column:1/-1}
 :where(#memory.bridge #mem){display:flex;flex-wrap:wrap;gap:16px}

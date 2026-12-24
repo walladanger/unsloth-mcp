@@ -17,6 +17,8 @@ from starlette.requests import Request
 from . import styles, telemetry
 from .supervisor import _no_window
 from .brand import brand_file
+from .config import load_studio_key
+from .studio import PANEL_FIELDS, StudioError
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
 if TYPE_CHECKING:
@@ -293,6 +295,61 @@ def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
                 raise ValueError("confirm_bytes must be the plan's size_bytes.")
             diag.event("panel.download")
             return JSONResponse(await ctl.start_download(repo, quant, folder, confirm))
+        except Exception as exc:  # noqa: BLE001  shown in the panel
+            return _err(exc)
+
+    @mcp.custom_route("/api/training", methods=["GET", "POST"], include_in_schema=False)
+    async def training(request: Request) -> Response:
+        # GET: how far setup is, progress, the waiting request and recent runs; ?options=1 lists
+        # Studio's datasets and trained models instead. POST {action, ...}: connect {key},
+        # disconnect, check {dataset}, request {model, dataset, ...}, start or decline
+        # {request_id}, stop {job_id}, export {checkpoint, name}. Starting is only here, never an
+        # MCP tool, so a run always has the user's say-so.
+        runs = ctl.studio
+        if request.method == "GET":
+            try:
+                if request.query_params.get("options"):
+                    return JSONResponse({**await runs.datasets(),
+                                         "trained": (await runs.checkpoints())["runs"]})
+                out: dict[str, Any] = {**await runs.setup(), "request": runs.request_view(),
+                                       "saved_key": bool(load_studio_key())}
+                if out["stage"] == "ready":
+                    out["status"] = await runs.status(200)
+                    out["runs"] = (await runs.runs(5))["runs"]
+                    out["export"] = await runs.export_status()
+            except StudioError as exc:  # Studio being closed is normal, not a panel failure
+                if request.query_params.get("options"):
+                    return _err(exc)
+                out["message"] = str(exc)
+                out["stage"] = "key_refused" if exc.status in (401, 403) else "error"
+            return JSONResponse(out)
+        if not _same_origin(request):
+            return _err(PermissionError("Cross-site request refused."), 403)
+        try:
+            body = await _json_body(request)
+            action, rid = body.get("action"), str(body.get("request_id") or "")
+            if action == "connect":
+                await runs.connect(str(body.get("key") or ""))
+                return JSONResponse({"connected": True})
+            if action == "disconnect":
+                runs.disconnect()
+                return JSONResponse({"connected": False})
+            if action == "check":
+                return JSONResponse(await runs.datasets(check=str(body.get("dataset") or "")))
+            if action == "request":
+                spec = {k: v for k, v in body.items() if k in PANEL_FIELDS}
+                return JSONResponse(await ctl.request_training(by="user", **{"model": "", **spec}))
+            if action == "start":
+                diag.event("panel.training_start")
+                return JSONResponse(await ctl.start_training(rid))
+            if action == "decline":
+                return JSONResponse(runs.close(rid, "declined", "The user declined it."))
+            if action == "stop":
+                return JSONResponse(await runs.stop(body.get("job_id")))
+            if action == "export":
+                return JSONResponse(await runs.export(str(body.get("checkpoint") or ""),
+                                                      str(body.get("name") or "")))
+            raise ValueError("Unknown action.")
         except Exception as exc:  # noqa: BLE001  shown in the panel
             return _err(exc)
 

@@ -111,12 +111,21 @@ class OnlineConfig:
 
 
 @dataclass
+class StudioConfig:
+    # The Unsloth Studio app that does the fine-tuning. Runs always wait for the user to press
+    # Start in the control panel, whatever an MCP client asks for.
+    url: str = ""  # empty: find it on this PC (ports 8888 to 8908)
+    api_key: str = field(default="", repr=False)  # a full-access key from Studio's Settings > API
+
+
+@dataclass
 class Config:
     engine: EngineConfig = field(default_factory=EngineConfig)
     defaults: LoadDefaults = field(default_factory=LoadDefaults)
     model_dirs: list[str] = field(default_factory=list)
     mcp: McpConfig = field(default_factory=McpConfig)
     online: OnlineConfig = field(default_factory=OnlineConfig)
+    studio: StudioConfig = field(default_factory=StudioConfig)
     presets: dict[str, Preset] = field(default_factory=default_presets)
 
 
@@ -170,6 +179,32 @@ def save_user_colors(colors: dict, saved: list, pulse: bool | None = None) -> di
     return data
 
 
+def studio_key_path() -> Path:
+    """The Studio key pasted in the panel; it wins over config.toml and the environment."""
+    return Path.home() / ".unsloth-mcp" / "studio_key.json"
+
+
+def load_studio_key() -> str:
+    try:
+        key = json.loads(studio_key_path().read_text(encoding="utf-8")).get("api_key")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return key if isinstance(key, str) else ""
+
+
+def save_studio_key(key: str) -> None:
+    """Keep the key for the next start; an empty key forgets it."""
+    path = studio_key_path()
+    if not key:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Only this user may read it. (Windows ignores the mode; the home folder is private there.)
+    with open(path, "w", encoding="utf-8",
+              opener=lambda p, flags: os.open(p, flags, 0o600)) as f:
+        json.dump({"api_key": key}, f)
+
+
 def gpu_color(cfg: Config, index: int | str) -> str | None:
     """The configured status colour for a GPU index, or None."""
     return cfg.mcp.gpu_colors.get(str(index))
@@ -192,6 +227,7 @@ def load_config(path: str | Path | None = None) -> Config:
         _apply(cfg.defaults, data.get("defaults", {}), "defaults")
         _apply(cfg.mcp, data.get("mcp", {}), "mcp")
         _apply(cfg.online, data.get("online", {}), "online")
+        _apply(cfg.studio, data.get("studio", {}), "studio")
         cfg.mcp.gpu_colors = _gpu_colors(cfg.mcp.gpu_colors)
         cfg.model_dirs = list(data.get("models", {}).get("dirs", cfg.model_dirs))
         if "presets" in data:
@@ -212,10 +248,14 @@ def load_config(path: str | Path | None = None) -> Config:
 
     if key := os.environ.get("UNSLOTH_API_KEY"):
         cfg.engine.api_key = key
+    if key := os.environ.get("UNSLOTH_STUDIO_API_KEY"):
+        cfg.studio.api_key = key
     if cfg.defaults.preset not in ("", "auto") and cfg.defaults.preset not in cfg.presets:
         raise ValueError(f"[defaults] preset '{cfg.defaults.preset}' is not defined")
     if cfg.engine.backend not in ("unsloth", "llama-server"):
         raise ValueError("[engine] backend must be 'unsloth' or 'llama-server'")
+    if key := load_studio_key():
+        cfg.studio.api_key = key
     user = load_user_colors()  # the panel's picks win over config.toml
     cfg.mcp.gpu_colors = {**cfg.mcp.gpu_colors, **user["colors"]}
     if user["pulse"] is not None:
