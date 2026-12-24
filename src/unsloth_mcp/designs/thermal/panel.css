@@ -24,14 +24,20 @@ h1,h2,h3,.brand{font-weight:600;letter-spacing:-.035em}
 #memory .prog i{display:none}
 #memory .prog::after{content:"";position:absolute;inset:0 0 0 calc(var(--pct)*1%);background:rgb(17 6 34/.86)}
 
-/* the whole window is the camera's view */
-#scene{position:fixed}
-.has-scene body{background:var(--bg)}
-.has-scene #memory{padding:calc(56px + var(--extra,0px)*.4) 4px calc(40px + var(--extra,0px)*.6)}
-.has-scene #memory .meter::before{color:#fff;text-shadow:0 2px 30px rgb(40 0 60/.55)}
+/* with a scene, the gauge is the fire itself: scenes.js draws a ball in the space above each number */
+html{overflow-x:clip}
+.has-scene body{background:#06020f}
+.has-scene #memory{--ball:calc(clamp(190px,20vw,330px) + var(--extra,0px));padding:14px 4px 22px}
+#scene{inset:-70px calc(50% - 50vw) -90px;width:100vw;height:calc(100% + 160px);-webkit-mask:linear-gradient(#000 72%,transparent);mask:linear-gradient(#000 72%,transparent)}
+.has-scene #memory .meter{padding-top:max(90px,var(--ball));justify-items:center;align-content:start;text-align:center;text-wrap:balance}
+.has-scene #memory .meter::before{color:#fff;font-size:clamp(44px,5vw,76px);text-shadow:0 2px 24px rgb(20 0 40/.7)}
 .has-scene #memory .val{color:#fff}
-.has-scene #memory .row{text-shadow:0 1px 8px rgb(20 0 40/.8)}
-.has-scene #memory .prog{box-shadow:0 0 0 3px rgb(11 3 24/.45)}
+.has-scene #memory .row{flex-wrap:wrap;justify-content:center;gap:2px 12px;margin-top:8px;text-shadow:0 1px 8px rgb(10 0 25)}
+.has-scene #memory .prog{display:none}
+.has-scene #memory .facts{justify-content:center}
+@media(max-width:720px){
+  .has-scene #memory .meter{padding:18px 0 18px 150px;min-height:150px;justify-items:start;text-align:left;align-content:center}
+  .has-scene #memory .row{justify-content:flex-start}}
 /* tabs: a warm patch slides under the words */
 .tab-set{gap:0;padding:5px;border-radius:99px;background:rgb(11 3 24/.78);flex:0 1 auto;margin-right:auto}
 #tabs button{border-radius:99px;z-index:1;color:#dccbeb}
@@ -56,6 +62,9 @@ h1,h2,h3,.brand{font-weight:600;letter-spacing:-.035em}
 @media(max-width:900px){.tab-set{flex:0 0 100%;border-radius:16px}}
 /* monitor */
 #memory .mon-stats{order:4;color:#fff;text-shadow:0 1px 8px rgb(20 0 40/.8)}
-.mon #memory #mem{gap:22px 32px}
-.mon #memory .meter::before{font-size:clamp(40px,5vw,84px)}
+.mon #memory #mem{gap:14px 20px}
+.has-scene .mon #memory .meter{flex-basis:170px}
+.has-scene .mon #memory .mon-stats{font-size:12px;white-space:nowrap}
+.mon #memory .meter::before{font-size:clamp(38px,4.4vw,72px)}
+.mon #scene{position:fixed;inset:0;width:100%;height:100%;-webkit-mask:none;mask:none}
 #memory .meter.unknown::before{content:"?"}

@@ -198,10 +198,16 @@
       if (left() >= 0) break;
     }
     if (scenic) {
-      const first = LOW + Math.max(0, left() / zoom);
-      extra(first);
-      const rest = left() / zoom;  // a card taller than its smallest height gives less than asked
-      if (Math.abs(rest) > 2) extra(Math.max(LOW, first + rest));
+      // how much the card grows for each pixel asked depends on the style: rows that each grow, or a smallest height
+      let ask = LOW, before = left() / zoom, next = LOW + Math.max(0, before);
+      for (let i = 0; i < 4 && Math.abs(next - ask) > 2; i++) {
+        extra(next);
+        const now = left() / zoom, gives = (before - now) / (next - ask);
+        ask = next;
+        before = now;
+        next = Math.max(LOW, ask + now / (gives > 0.2 ? gives : 1));
+      }
+      if (before < 0) extra(next);
     } else {  // no scene to stretch: the charts grow instead
       const rows = getComputedStyle(more).gridTemplateRows.split(" ").length;
       more.style.setProperty("--chart", `${Math.min(560, 84 + Math.max(0, Math.floor(left() / zoom / rows)))}px`);
