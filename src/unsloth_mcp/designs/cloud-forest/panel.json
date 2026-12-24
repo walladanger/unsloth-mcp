@@ -1,0 +1,8 @@
+{
+ "id": "cloud-forest",
+ "name": "Cloud forest",
+ "blurb": "A sloth's treetops: misty by day, moonlit by night.",
+ "layout": "bridge",
+ "tabs": true,
+ "scene": "canopy"
+}

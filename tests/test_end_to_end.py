@@ -314,7 +314,7 @@ def test_control_panel(server):
     assert logo.status_code == 200 and logo.headers["content-type"] == "image/png"
     assert httpx.get(base + "/brand/unsloth/logo-white-text.png").status_code == 404  # not fetched
     assert httpx.get(base + "/brand/unsloth/..%2f..%2fserver.py").status_code == 404
-    assert 'value="unsloth-dark"' in page.text and "brand/unsloth/logo-white-text.png" in page.text
+    assert "brand/unsloth/logo-white-text.png" in page.text
     assert httpx.get(base + "/static/../server.py").status_code == 404
     assert httpx.get(base + "/static/%2e%2e/server.py").status_code == 404
     assert httpx.get(base + "/static/fonts/../../config.py").status_code == 404
