@@ -30,6 +30,30 @@ jobs:
           python -m pip install ".[test]" "pip-audit==2.10.1"
       - name: Run the fake-engine and unit tests
         run: python -m pytest -q
+      - name: Check updating, rollback and an interrupted update
+        run: python launcher/selfcheck.py ${{ runner.os == 'Linux' && '--headless' || '' }}
+      - name: Install with the Windows script, and check that it starts
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          # The commit under test isn't on a branch of its own, so follow the PR's branch
+          .\scripts\install.ps1 -Repo $env:GITHUB_REPOSITORY -Branch $env:TRY_BRANCH -Test
+          $deadline = (Get-Date).AddSeconds(90)
+          do {
+            Start-Sleep 2
+            try { $s = Invoke-RestMethod http://127.0.0.1:8765/api/update } catch { $s = $null }
+          } until ($s -or (Get-Date) -gt $deadline)
+          if (-not $s) {
+            Get-Content "$HOME\.unsloth-mcp-app\launcher.log", "$HOME\.unsloth-mcp-app\app.log"
+            throw "The installed copy did not start."
+          }
+          $s | ConvertTo-Json -Depth 4
+          if (-not ($s.managed -and $s.test)) { throw "Not a managed test install." }
+          foreach ($d in "Startup", "Programs") {
+            if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath($d)) "unsloth-mcp.lnk"))) { throw "No $d shortcut." }
+          }
+        env:
+          TRY_BRANCH: ${{ github.head_ref || github.ref_name }}
       - name: Check for known dependency vulnerabilities
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: python -m pip_audit --local

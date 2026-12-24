@@ -18,7 +18,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from . import diagnostics as diag
 from . import fit as fitmod
-from . import online
+from . import online, updates
 from .config import Config
 from .coding import coding_system
 from .models import resolve_model, scan_model_dirs
@@ -732,6 +732,13 @@ def build_server(cfg: Config) -> tuple[MCPServer, Controller]:
     async def get_logs(instance: str = "main", lines: int = 100) -> dict[str, Any]:
         """Return an instance's most recent engine output (useful when a load fails)."""
         return ctl.logs(instance, lines)
+
+    @mcp.tool()
+    @user_errors
+    async def update_status() -> dict[str, Any]:
+        """unsloth-mcp's own version, and whether an update is available. Read-only: only the
+        user can install one, from the control panel or the tray icon."""
+        return updates.status()
 
     @mcp.tool()
     @user_errors

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
 from . import diagnostics as diag
+from . import updates
 from starlette.requests import Request
 
 from .brand import brand_file
@@ -54,7 +55,12 @@ def _err(exc: Exception, code: int = 400) -> JSONResponse:
 
 LOAD_FIELDS = {"model", "instance", "preset", "context_length", "gpus", "cache_type_k",
                "cache_type_v", "n_cpu_moe", "parallel", "mtp", "offload_engram", "tensor_split",
-               "wait_seconds"}
+               "extra_args", "wait_seconds"}
+
+
+def _this_pc(request: Request) -> bool:
+    return (request.url.hostname in _LOCAL_HOSTS and request.client is not None
+            and request.client.host in _LOCAL_HOSTS)
 
 
 def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
@@ -78,8 +84,7 @@ def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
 
     @mcp.custom_route("/api/diagnostics", methods=["GET"], include_in_schema=False)
     async def diagnostics(request: Request) -> Response:
-        if (not _same_origin(request) or request.url.hostname not in _LOCAL_HOSTS
-                or not request.client or request.client.host not in _LOCAL_HOSTS):
+        if not _same_origin(request) or not _this_pc(request):
             return Response(status_code=403)
         return JSONResponse(diag.snapshot(300), headers={"Cache-Control": "no-store"})
 
@@ -127,6 +132,31 @@ def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
             diag.event("panel.colors")
             return JSONResponse({"colors": ctl.cfg.mcp.gpu_colors, "saved": stored["saved"],
                                  "pulse": ctl.cfg.mcp.pulse})
+        except Exception as exc:  # noqa: BLE001  shown in the panel
+            return _err(exc)
+
+    @mcp.custom_route("/api/update", methods=["GET", "POST"], include_in_schema=False)
+    async def update(request: Request) -> Response:
+        # GET: versions, settings and progress; the launcher also uses it as its health check.
+        # POST {action: check | install | back} or {repo, branch, mode}. Only the panel, opened
+        # on this PC, may do that: a new version is new code.
+        if not _this_pc(request) or not _same_origin(request):
+            return _err(PermissionError("Updates can only be managed on this PC."), 403)
+        if request.method == "GET":
+            loaded = [b for b in (s.reload_body() for s in ctl.mgr.all()) if b]
+            busy = ctl.downloads.status()["state"] in ("downloading", "verifying")
+            return JSONResponse({**updates.status(), "loaded": loaded, "busy": busy},
+                                headers={"Cache-Control": "no-store"})
+        if request.headers.get("origin") is None:
+            return _err(PermissionError("Use the control panel or the tray to update."), 403)
+        try:
+            body = await _json_body(request)
+            if "action" in body:
+                updates.request(body["action"])
+            else:
+                updates.save_settings(body.get("repo"), body.get("branch"), body.get("mode"))
+            diag.event("panel.update")
+            return JSONResponse(updates.status())
         except Exception as exc:  # noqa: BLE001  shown in the panel
             return _err(exc)
 
