@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 import re
 import subprocess
 import sys
@@ -14,7 +13,7 @@ from . import diagnostics as diag
 import anyio
 from starlette.requests import Request
 
-from . import styles, telemetry
+from . import styles, telemetry, window as frameless
 from .supervisor import _no_window
 from .brand import brand_file
 from .config import load_studio_key
@@ -69,15 +68,18 @@ _CSP = ("default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' da
         "font-src 'self' data:; object-src 'none'; base-uri 'none'")
 
 
+def _csp(request: Request) -> str:
+    # pywebview builds the functions behind a frameless window's buttons with `new Function`, so those
+    # windows need unsafe-eval. The pages themselves never turn text into code.
+    own = request.query_params.get("window") == "1"
+    return f"{_CSP}; script-src 'self' 'unsafe-eval'" if own else _CSP
+
+
 class MonitorWindow:
     """Opens the monitor in its own frameless window (monitor_window.py), one at a time."""
 
     def __init__(self) -> None:
         self.proc: subprocess.Popen | None = None
-
-    @staticmethod
-    def available() -> bool:
-        return importlib.util.find_spec("webview") is not None
 
     def open(self, base: str, style: str, fx: str, background: str) -> str:
         if self.proc is not None and self.proc.poll() is None:
@@ -101,9 +103,9 @@ def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
         'data-style="smolagent"', f'data-style="{style}"', 1)
 
     @mcp.custom_route("/", methods=["GET"], include_in_schema=False)
-    async def index(_request: Request) -> Response:
+    async def index(request: Request) -> Response:
         diag.event("panel.open")
-        return HTMLResponse(page, headers={"Content-Security-Policy": _CSP})
+        return HTMLResponse(page, headers={"Content-Security-Policy": _csp(request)})
 
     monitor_page = (STATIC / "monitor.html").read_text(encoding="utf-8").replace(
         'data-style="smolagent"', f'data-style="{style}"', 1)
@@ -112,11 +114,7 @@ def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
     @mcp.custom_route("/monitor", methods=["GET"], include_in_schema=False)
     async def monitor(request: Request) -> Response:
         diag.event("panel.monitor")
-        # pywebview builds the functions behind the frameless window's buttons with `new Function`, so
-        # that one window needs unsafe-eval. The page itself never turns text into code.
-        own = request.query_params.get("window") == "1"
-        csp = f"{_CSP}; script-src 'self' 'unsafe-eval'" if own else _CSP
-        return HTMLResponse(monitor_page, headers={"Content-Security-Policy": csp})
+        return HTMLResponse(monitor_page, headers={"Content-Security-Policy": _csp(request)})
 
     @mcp.custom_route("/api/monitor", methods=["GET"], include_in_schema=False)
     async def readings(_request: Request) -> Response:
@@ -139,7 +137,7 @@ def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
             return _err(PermissionError("Cross-site request refused."), 403)
         try:
             body = await _json_body(request)
-            if not _on_this_pc(request) or not window.available():
+            if not _on_this_pc(request) or not frameless.available():
                 return JSONResponse({"native": False})
             wanted, fx = str(body.get("style") or ""), str(body.get("fx") or "full")
             colour = str(body.get("background") or "")
