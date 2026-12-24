@@ -47,6 +47,19 @@ class LoadOptions:
 GPU_FIELDS = "index,name,memory.used,memory.total,utilization.gpu,uuid,pci.bus_id"
 
 
+CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+CREATE_NEW_PROCESS_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+
+
+def _no_window() -> dict:
+    """On Windows, run a console program without opening a console window.
+
+    The tray starts the server without a console, so every console program the server runs
+    (nvidia-smi on each panel refresh, the engine) would otherwise flash a window of its own.
+    """
+    return {"creationflags": CREATE_NO_WINDOW} if sys.platform == "win32" else {}
+
+
 def list_gpus() -> list[dict] | None:
     """GPUs as nvidia-smi numbers them (PCI bus order), or None without nvidia-smi.
 
@@ -58,7 +71,7 @@ def list_gpus() -> list[dict] | None:
         try:
             out = subprocess.run(
                 ["nvidia-smi", f"--query-gpu={fields}", "--format=csv,noheader,nounits"],
-                capture_output=True, text=True, timeout=5, check=True,
+                capture_output=True, text=True, timeout=5, check=True, **_no_window(),
             ).stdout
             break
         except subprocess.CalledProcessError:
@@ -232,7 +245,7 @@ class EngineSupervisor:
                 env["CUDA_VISIBLE_DEVICES"] = ",".join(opts.gpus)
             kwargs: dict = {"env": env}
             if sys.platform == "win32":
-                kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+                kwargs["creationflags"] = CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
             self._logs.clear()
             self._error = ""
             self._proc = subprocess.Popen(
