@@ -9,6 +9,7 @@ from urllib.parse import urlparse
 from . import diagnostics as diag
 from starlette.requests import Request
 
+from . import styles
 from .brand import brand_file
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
@@ -19,9 +20,6 @@ if TYPE_CHECKING:
 
 _LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]"}
 STATIC = Path(__file__).with_name("static")
-STYLES = {"smolagent", "smolagent-light", "smolagent-dark", "revline-garage",
-          "revline-telemetry", "revline-studio-day", "revline-studio-night",
-          "unsloth", "unsloth-light", "unsloth-dark"}
 _TYPES = {".css": "text/css", ".js": "text/javascript", ".woff2": "font/woff2",
           ".ttf": "font/ttf", ".txt": "text/plain"}
 
@@ -57,15 +55,22 @@ LOAD_FIELDS = {"model", "instance", "preset", "context_length", "gpus", "cache_t
                "wait_seconds"}
 
 
+# An added style can carry CSS. This keeps the page from loading anything from other sites,
+# whatever that CSS says.
+_CSP = ("default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+        "font-src 'self' data:; object-src 'none'; base-uri 'none'")
+
+
 def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
-    style = ctl.cfg.mcp.panel_style if ctl.cfg.mcp.panel_style in STYLES else "smolagent"
+    library = styles.Library()
+    style = ctl.cfg.mcp.panel_style if library.valid(ctl.cfg.mcp.panel_style) else "smolagent"
     page = (STATIC / "panel.html").read_text(encoding="utf-8").replace(
         'data-style="smolagent"', f'data-style="{style}"', 1)
 
     @mcp.custom_route("/", methods=["GET"], include_in_schema=False)
     async def index(_request: Request) -> Response:
         diag.event("panel.open")
-        return HTMLResponse(page)
+        return HTMLResponse(page, headers={"Content-Security-Policy": _CSP})
 
     @mcp.custom_route("/static/{path:path}", methods=["GET"], include_in_schema=False)
     async def static(request: Request) -> Response:
@@ -75,6 +80,43 @@ def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
             return Response("Not found", status_code=404)
         return FileResponse(target, media_type=_TYPES[target.suffix],
                             headers={"Cache-Control": "no-cache"})
+
+    @mcp.custom_route("/styles/{id}.css", methods=["GET"], include_in_schema=False)
+    async def style_css(request: Request) -> Response:
+        found = library.get(request.path_params["id"])
+        if found is None:
+            return Response("Not found", status_code=404)
+        return Response(styles.stylesheet(found), media_type="text/css",
+                        headers={"Cache-Control": "no-cache"})
+
+    @mcp.custom_route("/styles/{id}/font/{n:int}", methods=["GET"], include_in_schema=False)
+    async def style_font(request: Request) -> Response:
+        found = library.get(request.path_params["id"])
+        font = styles.font_file(found, request.path_params["n"]) if found else None
+        if font is None:
+            return Response("Not found", status_code=404)
+        return Response(font[0], media_type=font[1], headers={"Cache-Control": "max-age=3600"})
+
+    @mcp.custom_route("/api/styles", methods=["GET", "POST"], include_in_schema=False)
+    async def style_list(request: Request) -> Response:
+        # GET: every style. POST {file, filename}: add a design system (a packed style or a
+        # tokens.json). POST {remove: id}: delete one the user added.
+        if request.method == "GET":
+            return JSONResponse({"styles": library.listing(), "default": style})
+        if not _same_origin(request):
+            return _err(PermissionError("Cross-site request refused."), 403)
+        try:
+            body = await _json_body(request)
+            if "remove" in body:
+                library.remove(str(body["remove"]))
+                return JSONResponse({"styles": library.listing(), "default": style})
+            added = styles.from_upload(body.get("file"), str(body.get("filename") or ""))
+            library.add(added)
+            diag.event("panel.style")
+            return JSONResponse({"added": added["id"], "notes": added["notes"],
+                                 "styles": library.listing(), "default": style})
+        except Exception as exc:  # noqa: BLE001  shown in the panel
+            return _err(exc)
 
     @mcp.custom_route("/api/diagnostics", methods=["GET"], include_in_schema=False)
     async def diagnostics(request: Request) -> Response:

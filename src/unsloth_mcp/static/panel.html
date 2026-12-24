@@ -4,11 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Unsloth control panel</title>
-<script>
-  // apply the saved style before first paint
-  try { const s = localStorage.getItem("unsloth-panel-style"); if (s) document.documentElement.dataset.style = s; } catch (e) {}
-</script>
 <link rel="stylesheet" href="static/panel.css">
+<script src="static/style-boot.js"></script>
 </head>
 <body>
 <header class="top">
@@ -19,46 +16,31 @@
     <span class="name">Unsloth control</span><span class="name-u"><b class="word">unsloth</b> MCP control</span>
   </div>
   <div class="pill" id="statusPill"><span class="dot" id="statusDot"></span><span id="statusText">Connecting…</span></div>
-  <label class="stylepick">Style
-    <select id="stylePick" aria-label="Visual style">
-      <optgroup label="SmolAgent">
-        <option value="smolagent">SmolAgent (follows system)</option>
-        <option value="smolagent-light">SmolAgent Light</option>
-        <option value="smolagent-dark">SmolAgent Dark</option>
-      </optgroup>
-      <optgroup label="Unsloth">
-        <option value="unsloth">Unsloth (follows system)</option>
-        <option value="unsloth-light">Unsloth Light</option>
-        <option value="unsloth-dark">Unsloth Dark</option>
-      </optgroup>
-      <optgroup label="Revline">
-        <option value="revline-garage">Revline Garage</option>
-        <option value="revline-telemetry">Revline Telemetry</option>
-        <option value="revline-studio-day">Revline Studio Day</option>
-        <option value="revline-studio-night">Revline Studio Night</option>
-      </optgroup>
-    </select>
-  </label>
+  <div class="stylepick" role="group" aria-label="Panel style">
+    <button type="button" class="ghost" id="stylePrev" aria-label="Previous style"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+    <button type="button" id="styleOpen" aria-haspopup="dialog">Style</button>
+    <button type="button" class="ghost" id="styleNext" aria-label="Next style"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+  </div>
 </header>
 
 <main>
   <div class="col">
-    <section class="card">
+    <section class="card" id="loaded" data-tab="run">
       <h2>Loaded models</h2>
       <div id="instances"><span class="muted">Loading…</span></div>
     </section>
-    <section class="card">
+    <section class="card" id="connect" data-tab="apps">
       <h2>Connect your apps</h2>
       <div id="conn"><span class="muted">Nothing loaded.</span></div>
     </section>
-    <section class="card" id="speed">
+    <section class="card" id="speed" data-tab="apps">
       <h2>Speed results</h2>
       <p class="muted small">Press <b>Speed test</b> on a loaded model. Each result keeps its GPUs, so a three-card test can be compared with the two 3090s.</p>
       <div id="speedRows"><span class="muted">No results yet.</span></div>
     </section>
   </div>
   <div class="col">
-    <section class="card" id="loader">
+    <section class="card" id="loader" data-tab="run">
       <h2>Load models</h2>
       <div class="modes" role="radiogroup" aria-label="How to load">
         <button type="button" role="radio" data-mode="one">One model on one GPU</button>
@@ -84,7 +66,7 @@
       <button id="loadBtn" class="pri">Load</button>
       <div id="msg" class="muted" role="status"></div>
     </section>
-    <section class="card" id="online">
+    <section class="card" id="online" data-tab="find">
       <h2>Online models</h2>
       <p class="muted small" id="onlineHelp">Unsloth's GGUF models on Hugging Face. Grades are for the GPUs ticked in Load models. Nothing downloads until you confirm the size and folder.</p>
       <form id="onlineForm" class="row2" role="search">
@@ -95,7 +77,7 @@
       <div id="onlineQuants"></div>
       <div id="dl" hidden></div>
     </section>
-    <section class="card">
+    <section class="card" id="ready" data-tab="run">
       <h2>Presets right now</h2>
       <div id="presets"><span class="muted">Loading…</span></div>
     </section>
@@ -113,7 +95,7 @@
         <label class="small muted"><input type="checkbox" id="pulseToggle"> Pulse</label>
         <span class="muted small" id="lightMsg" role="status"></span></div>
     </section>
-    <section class="card">
+    <section class="card" id="memory">
       <h2>Memory</h2>
       <div id="mem"><span class="muted">Loading…</span></div>
     </section>
@@ -131,7 +113,36 @@
     </section>
   </div>
 </main>
+<aside id="styles" class="styles" role="dialog" aria-labelledby="stylesTitle" hidden>
+  <div class="styles-top">
+    <h2 id="stylesTitle">Panel style</h2>
+    <button type="button" class="ghost" id="stylesClose" aria-label="Close panel style"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div class="styles-now">
+    <div class="styles-step">
+      <button type="button" id="stylePrev2" aria-label="Previous style"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+      <strong id="styleName" aria-live="polite"></strong>
+      <button type="button" id="styleNext2" aria-label="Next style"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+    </div>
+    <span class="muted small" id="styleBlurb"></span>
+    <div class="styles-modes" id="styleModes" role="radiogroup" aria-label="Light or dark"></div>
+    <div id="fxRow" hidden>
+      <span class="lbl" id="fxLbl">Effects</span>
+      <div class="styles-modes" id="fxModes" role="radiogroup" aria-labelledby="fxLbl"></div>
+      <span class="muted small" id="fxHelp"></span>
+    </div>
+  </div>
+  <div id="styleGroups"></div>
+  <div class="styles-add">
+    <button type="button" id="styleAdd">Add a design system</button>
+    <input type="file" id="styleFile" accept=".json,application/json" hidden>
+    <p class="muted small">Pick a <code>tokens.json</code>, or a file made with <code>unsloth-mcp pack-style</code>, which also keeps its fonts.</p>
+    <p class="small" id="styleMsg" role="status"></p>
+  </div>
+</aside>
 <script src="static/diagnostics.js"></script>
+<script src="static/styles.js"></script>
+<script src="static/fx.js"></script>
 <script src="static/panel.js"></script>
 </body>
 </html>

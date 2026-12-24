@@ -1,0 +1,64 @@
+/* Blueprint: everything is drawn with one pen on a gridded sheet */
+:root{--grid:light-dark(rgb(11 63 143/.1),rgb(255 255 255/.075));--grid2:light-dark(rgb(11 63 143/.2),rgb(255 255 255/.15))}
+body{background:linear-gradient(var(--grid2) 1px,transparent 1px) 0 0/120px 120px,linear-gradient(90deg,var(--grid2) 1px,transparent 1px) 0 0/120px 120px,
+  linear-gradient(var(--grid) 1px,transparent 1px) 0 0/24px 24px,linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/24px 24px,var(--bg)}
+h1,h2,h3,.brand{font-weight:300;letter-spacing:0}
+.card > h2{font-size:23px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.brand{font-size:23px}
+.top{background:var(--bg);border-bottom:3px double var(--ink)}
+.pill{border-radius:0;background:none;border:1px solid var(--line);font-family:var(--mono)}
+/* cards: thin frame with heavy corner marks */
+.card{--c:var(--ink);border:1px solid var(--line);padding:18px 20px;
+  background:linear-gradient(var(--c) 0 0) 0 0/18px 3px,linear-gradient(var(--c) 0 0) 0 0/3px 18px,linear-gradient(var(--c) 0 0) 100% 0/18px 3px,linear-gradient(var(--c) 0 0) 100% 0/3px 18px,
+  linear-gradient(var(--c) 0 0) 0 100%/18px 3px,linear-gradient(var(--c) 0 0) 0 100%/3px 18px,linear-gradient(var(--c) 0 0) 100% 100%/18px 3px,linear-gradient(var(--c) 0 0) 100% 100%/3px 18px,
+  color-mix(in srgb,var(--panel) 72%,transparent);background-repeat:no-repeat}
+button{background:none;border-color:var(--ink)}
+button:hover{background:var(--panel2)}
+.pri{background:var(--acc);border-color:var(--acc);font-weight:700}
+.pri:hover{background:color-mix(in srgb,var(--acc) 85%,var(--ink))}
+.ghost,button.link,.repo-list button,.style-pick{border-color:transparent}
+.tag,.note.warn,.kv code{border-radius:0}
+.tag{background:none!important;border:1px solid currentColor}
+.inst,.preset{border-radius:0;background:none}
+.preset.pick,.modes button.on{border:2px solid var(--acc);background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--acc) 16%,transparent) 0 1px,transparent 1px 7px)}
+.swatches button{border-radius:0}
+
+/* gauges: a hatched bar under a dimension line */
+#memory #mem{gap:26px 44px}
+#memory .row{font-size:16px;align-items:baseline}
+#memory .val{font-family:var(--mono);color:var(--ink)}
+#memory .meter{position:relative;padding-bottom:16px}
+#memory .prog{height:44px;border-radius:0;border:1.5px solid var(--ink);background:none;margin-top:10px}
+#memory .prog i{border-radius:0;border-right:1.5px solid var(--ink);background:repeating-linear-gradient(135deg,var(--gauge,var(--acc)) 0 2.5px,transparent 2.5px 8px),color-mix(in srgb,var(--gauge,var(--acc)) 24%,transparent)!important}
+#memory .prog.hot i{--gauge:var(--bad)}
+#memory .meter::after{content:"";position:absolute;inset:auto 0 0;height:9px;background:repeating-linear-gradient(90deg,var(--ink) 0 1px,transparent 1px 10%),linear-gradient(90deg,var(--ink) 0 0) 100% 0/1px 100% no-repeat}
+
+/* the card is drawn on the left of the sheet, its measurements on the right */
+.has-scene #memory{min-height:430px;padding-left:52%;display:grid;align-items:center}
+.has-scene #memory h2{position:absolute;left:20px;top:18px;border:0}
+.has-scene #memory #mem{display:grid;gap:20px}
+.has-scene #memory .prog{height:30px;margin-top:6px}
+.has-scene #memory{isolation:isolate}
+#scene{inset:0 auto 0 0;width:52%}
+/* tabs: index tabs on the edge of the sheet */
+.tab-set{gap:6px;border-bottom:1.5px solid var(--ink)}
+#tabs button{font-family:var(--mono);font-weight:400;border:1px solid var(--line);border-bottom:0;border-radius:0;color:var(--ink)}
+#tabs button[aria-current]{font-weight:700}
+.tab-mark{height:100%;bottom:0;background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--acc) 42%,transparent) 0 1.5px,transparent 1.5px 7px);border:1.5px solid var(--acc);border-bottom:0}
+[data-fx=full] .tab-mark{transition:transform .45s cubic-bezier(.7,0,.3,1),width .45s}
+/* opening: the pen draws the frame, then the contents are inked in */
+@property --pen{syntax:"<percentage>";inherits:true;initial-value:100%}
+[data-fx=full] .opening{position:relative;border-color:transparent;animation:draft 1.15s calc(var(--i)*120ms) linear both}
+[data-fx=full] .opening::before{content:"";position:absolute;inset:-1px;pointer-events:none;background:linear-gradient(var(--acc) 0 0) 0 0/clamp(0%,var(--pen)*4,100%) 2px,linear-gradient(var(--acc) 0 0) 100% 0/2px clamp(0%,(var(--pen) - 25%)*4,100%),linear-gradient(var(--acc) 0 0) 100% 100%/clamp(0%,(var(--pen) - 50%)*4,100%) 2px,linear-gradient(var(--acc) 0 0) 0 100%/2px clamp(0%,(var(--pen) - 75%)*4,100%);background-repeat:no-repeat}
+@keyframes draft{from{--pen:0%;background-size:0 0}60%{--pen:100%;background-size:0 0}to{--pen:100%}}
+[data-fx=full] .opening>*{animation:ink .5s calc(var(--i)*120ms + .62s) steps(14) both}
+@keyframes ink{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 -10px 0 0)}}
+/* actions: a drafter's cross-hair and circle; a ready model is stamped */
+.press::before{inset:-46px;background:linear-gradient(var(--acc) 0 0) 50% 50%/100% 1px no-repeat,linear-gradient(var(--acc) 0 0) 50% 50%/1px 100% no-repeat;border:1.5px dashed var(--acc);animation:compass .7s ease-out both}
+@keyframes compass{from{transform:scale(.2) rotate(-90deg);opacity:1}65%{transform:none;opacity:1}to{transform:none;opacity:0}}
+.inst{position:relative}
+[data-fx=full] .inst[data-state=starting]{border-color:transparent;background:linear-gradient(90deg,var(--acc) 60%,transparent 0) 0 0/16px 1.5px repeat-x,linear-gradient(90deg,var(--acc) 60%,transparent 0) 0 100%/16px 1.5px repeat-x,linear-gradient(var(--acc) 60%,transparent 0) 0 0/1.5px 16px repeat-y,linear-gradient(var(--acc) 60%,transparent 0) 100% 0/1.5px 16px repeat-y;animation:ants .7s var(--clock) linear infinite}
+@keyframes ants{to{background-position:16px 0,-16px 100%,0 -16px,100% 16px}}
+.now-ready .head .tag{animation:stamp .5s cubic-bezier(.2,.9,.3,1.3) both}
+@keyframes stamp{from{transform:scale(4) rotate(-24deg);opacity:0}60%{transform:scale(.92) rotate(-6deg);opacity:1}to{transform:none}}
+@media(max-width:900px){.has-scene #memory{padding:270px 20px 18px}#scene{inset:0 0 auto;width:100%;height:260px}}

@@ -39,8 +39,12 @@ waits until the model answers, and stops the whole process tree to unload.
   preset fits right now. From there you can load a model (choosing the model, instance name,
   GPUs, preset and an optional context length), unload it, see its logs, and copy the URLs
   your apps need. It only answers on your own PC and refuses requests from other websites.
-- **Panel styles:** the Style menu at the top right switches the look, and each browser
-  remembers its choice. The styles come from your own design systems. SmolAgent is the
+- **Panel styles:** the arrows at the top right step through the looks, and the button between
+  them opens a drawer with all of them. Each browser remembers its choice. Five presets
+  (Faceplate, Observatory, Thermal, Cloud forest, Blueprint) have a 3D scene driven by each
+  GPU's memory, tabs, and their own motion. **Effects** in the drawer sets that to Full, Calm
+  (a still picture) or Off. **Add a design system** takes the `tokens.json` of a design system
+  repository; see [docs/design-systems.md](docs/design-systems.md). SmolAgent is still the
   default, and it follows your system's light or dark setting, or you can pin it to light or
   dark. The Revline styles are Garage, Telemetry, Studio Day and Studio Night, with colours
   taken from Revline's `RevTokens` presets. The Unsloth styles (follows system, Light, Dark)
@@ -50,7 +54,7 @@ waits until the model answers, and stops the whole process tree to unload.
   in the header and as the tab icon, and with `panel_style` set to an Unsloth style the tray icon
   becomes Unsloth's sticker with a status badge. Without it they show a text label instead.
   `[mcp] panel_style` in `config.toml` sets the default. The fonts (Barlow, JetBrains Mono,
-  DM Sans, Inter; SIL OFL) are bundled, so the panel works offline.
+  DM Sans, Inter and the presets' own; SIL OFL) and three.js (MIT) are bundled, so the panel works offline.
 - **GPU status lights:** each GPU has its own colour (`[mcp] gpu_colors`, cyan for GPU 0,
   violet for GPU 1 and coral red for GPU 2 by default). While a model loads, the tray icon and the panel's status dots
   show that GPU's colour dimmed; once the model answers, the colour brightens with a faint glow,

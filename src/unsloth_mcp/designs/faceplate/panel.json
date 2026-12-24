@@ -1,0 +1,8 @@
+{
+ "id": "faceplate",
+ "name": "Faceplate",
+ "blurb": "A hi-fi front panel: brushed metal, black glass and segment meters.",
+ "layout": "bridge",
+ "tabs": true,
+ "scene": "spectrum"
+}

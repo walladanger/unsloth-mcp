@@ -1,0 +1,8 @@
+{
+ "id": "blueprint",
+ "name": "Blueprint",
+ "blurb": "A drafting sheet: chalk lines, hatching and a yellow pencil.",
+ "layout": "bridge",
+ "tabs": true,
+ "scene": "graphics-card"
+}

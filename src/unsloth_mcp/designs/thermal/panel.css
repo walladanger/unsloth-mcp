@@ -1,0 +1,56 @@
+/* Thermal: the camera's own colour scale is the only decoration */
+:root{--heat:linear-gradient(90deg,#24105e,#6a1397 22%,#c01f7e 45%,#f4513a 66%,#ffa01f 84%,#fff3b0)}
+body{background:radial-gradient(60% 420px at 50% 60px,rgb(192 31 126/.5),transparent),radial-gradient(38% 300px at 24% 170px,rgb(255 122 40/.34),transparent),radial-gradient(40% 340px at 82% 120px,rgb(94 32 190/.6),transparent),var(--bg)}
+h1,h2,h3,.brand{font-weight:600;letter-spacing:-.035em}
+.card > h2{font-size:19px;margin-bottom:16px}
+.top{background:rgb(11 3 24/.8);backdrop-filter:blur(14px);border-bottom:0}
+.top::after{content:"";position:absolute;inset:auto 0 0;height:3px;background:var(--heat)}
+.card{background:rgb(23 10 44/.88);border-color:transparent;padding:20px}
+.pri{background:linear-gradient(90deg,#f4513a,#ff9d2a);border:0;color:#220700}
+.pri:hover{filter:brightness(1.1)}
+.pill{background:rgb(255 255 255/.1)}
+.preset.pick,.modes button.on{border-color:var(--acc)}
+
+/* huge percentages over a heat scale */
+#memory{background:none;border:0;padding:20px 4px 12px}
+#memory h2{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+#memory #mem{gap:28px 40px}
+#memory .meter{counter-reset:pct var(--pct);display:grid}
+#memory .meter::before{content:counter(pct) "%";font:700 clamp(54px,7vw,104px)/.95 var(--head);letter-spacing:-.07em;color:color-mix(in oklab,#fff6ea,#ff8a1f calc(var(--pct)*1%))}
+#memory .row{order:3;margin-top:10px;font-size:15px;font-weight:600}
+#memory .row > span:first-child::before{content:"";display:inline-block;width:10px;height:10px;margin-right:8px;border-radius:50%;background:var(--gauge,var(--acc))}
+#memory .val{font-weight:400;color:#dccbeb}
+#memory .prog{order:2;height:20px;margin-top:14px;border-radius:10px;background:var(--heat);position:relative}
+#memory .prog i{display:none}
+#memory .prog::after{content:"";position:absolute;inset:0 0 0 calc(var(--pct)*1%);background:rgb(17 6 34/.86)}
+
+/* the whole window is the camera's view */
+#scene{position:fixed}
+.has-scene body{background:var(--bg)}
+.has-scene #memory{padding:56px 4px 40px}
+.has-scene #memory .meter::before{color:#fff;text-shadow:0 2px 30px rgb(40 0 60/.55)}
+.has-scene #memory .val{color:#fff}
+.has-scene #memory .row{text-shadow:0 1px 8px rgb(20 0 40/.8)}
+.has-scene #memory .prog{box-shadow:0 0 0 3px rgb(11 3 24/.45)}
+/* tabs: a warm patch slides under the words */
+.tab-set{gap:0;padding:5px;border-radius:99px;background:rgb(11 3 24/.78);flex:0 1 auto;margin-right:auto}
+#tabs button{border-radius:99px;z-index:1;color:#dccbeb}
+#tabs button[aria-current]{color:#220700}
+#tabs button[aria-current]::after{border-radius:99px}
+.tab-mark{inset:5px auto 5px 0;height:auto;border-radius:99px;background:linear-gradient(90deg,#f4513a,#ffa01f)}
+[data-fx=full] .tab-mark{transition:transform .5s cubic-bezier(.7,0,.2,1),width .5s}
+/* opening: overexposed first, then the picture settles, left to right */
+[data-fx=full] .opening{animation:develop .95s calc(var(--i)*110ms) cubic-bezier(.2,.7,.2,1) both}
+@keyframes develop{
+  0%{opacity:0;filter:brightness(7) saturate(3) blur(22px);clip-path:inset(0 100% 0 0 round 20px)}
+  35%{opacity:1;filter:brightness(3.4) saturate(2.6) hue-rotate(24deg) blur(9px);clip-path:inset(0 0 0 0 round 20px)}
+  100%{filter:none;clip-path:inset(0 0 0 0 round 20px)}}
+/* actions: heat spreads from the finger */
+.press::before{border:0;background:radial-gradient(circle,#fff6d0,#ffa01f 22%,rgb(244 81 58/.75) 42%,rgb(140 25 150/.4) 62%,transparent 70%);animation-duration:.85s}
+.press{mix-blend-mode:screen}
+.inst{position:relative;isolation:isolate}
+[data-fx=full] .inst[data-state=starting]::before{content:"";position:absolute;z-index:-1;inset:0;border-radius:inherit;background:linear-gradient(90deg,#4a1080,#c01f7e,#f4513a,#ffa01f,#f4513a,#c01f7e,#4a1080) 0/300% 100%;opacity:.5;animation:warm 3s var(--clock) linear infinite}
+@keyframes warm{from{background-position:300% 0}to{background-position:0 0}}
+.now-ready{animation:cool 1.6s ease-out}
+@keyframes cool{from{filter:brightness(3.5) saturate(2);box-shadow:0 0 90px 20px #ffa01f}to{filter:none;box-shadow:0 0 0 0 transparent}}
+@media(max-width:900px){.tab-set{flex:0 0 100%;border-radius:16px}}

@@ -1,0 +1,8 @@
+{
+ "id": "observatory",
+ "name": "Observatory",
+ "blurb": "A star chart at night: brass instruments on deep blue.",
+ "layout": "bridge",
+ "tabs": true,
+ "scene": "armillary"
+}
