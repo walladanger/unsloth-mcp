@@ -232,3 +232,26 @@ def test_panel_colours_are_saved_and_override_the_config(tmp_path, monkeypatch):
     assert cfg.mcp.gpu_colors == {"0": "#22D3EE", "1": "#34D399"} and cfg.mcp.pulse is False
     with pytest.raises(ValueError):
         c.save_user_colors({"1": "red"}, [])
+
+
+def test_console_programs_open_no_window_on_windows(monkeypatch):
+    """The tray runs the server without a console; nvidia-smi must not flash a window
+    on every panel refresh (it did when run without CREATE_NO_WINDOW)."""
+    import subprocess as sp
+
+    from unsloth_mcp import supervisor
+
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        seen.update(kw)
+        return sp.CompletedProcess(cmd, 0, stdout="0, NVIDIA GeForce RTX 3090, 300, 24576, 0, GPU-a, 00000000:01:00.0, 8\n")
+
+    monkeypatch.setattr(supervisor.subprocess, "run", fake_run)
+    monkeypatch.setattr(supervisor.sys, "platform", "win32")
+    assert supervisor.list_gpus()[0]["link_width"] == 8
+    assert seen["creationflags"] & supervisor.CREATE_NO_WINDOW
+    monkeypatch.setattr(supervisor.sys, "platform", "linux")
+    seen.clear()
+    supervisor.list_gpus()
+    assert "creationflags" not in seen
