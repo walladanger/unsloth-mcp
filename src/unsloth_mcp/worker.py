@@ -169,8 +169,7 @@ def _rmtree(path: Path) -> None:
         os.chmod(name, stat.S_IWRITE)
         func(name)
     try:
-        shutil.rmtree(path, onexc=writable) if sys.version_info >= (3, 12) else \
-            shutil.rmtree(path, onerror=writable)
+        shutil.rmtree(path, **{"onexc" if sys.version_info >= (3, 12) else "onerror": writable})
     except OSError:
         pass  # a leftover temporary folder is not worth failing the job for
 
