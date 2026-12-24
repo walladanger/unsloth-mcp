@@ -39,8 +39,12 @@ waits until the model answers, and stops the whole process tree to unload.
   preset fits right now. From there you can load a model (choosing the model, instance name,
   GPUs, preset and an optional context length), unload it, see its logs, and copy the URLs
   your apps need. It only answers on your own PC and refuses requests from other websites.
-- **Panel styles:** the Style menu at the top right switches the look, and each browser
-  remembers its choice. The styles come from your own design systems. SmolAgent is the
+- **Panel styles:** the arrows at the top right step through the looks, and the button between
+  them opens a drawer with all of them. Each browser remembers its choice. Five presets
+  (Faceplate, Observatory, Thermal, Cloud forest, Blueprint) have a 3D scene driven by each
+  GPU's memory, tabs, and their own motion. **Effects** in the drawer sets that to Full, Calm
+  (a still picture) or Off. **Add a design system** takes the `tokens.json` of a design system
+  repository; see [docs/design-systems.md](docs/design-systems.md). SmolAgent is still the
   default, and it follows your system's light or dark setting, or you can pin it to light or
   dark. The Revline styles are Garage, Telemetry, Studio Day and Studio Night, with colours
   taken from Revline's `RevTokens` presets. The Unsloth styles (follows system, Light, Dark)
@@ -50,7 +54,7 @@ waits until the model answers, and stops the whole process tree to unload.
   in the header and as the tab icon, and with `panel_style` set to an Unsloth style the tray icon
   becomes Unsloth's sticker with a status badge. Without it they show a text label instead.
   `[mcp] panel_style` in `config.toml` sets the default. The fonts (Barlow, JetBrains Mono,
-  DM Sans, Inter; SIL OFL) are bundled, so the panel works offline.
+  DM Sans, Inter and the presets' own; SIL OFL) and three.js (MIT) are bundled, so the panel works offline.
 - **GPU status lights:** each GPU has its own colour (`[mcp] gpu_colors`, cyan for GPU 0,
   violet for GPU 1 and coral red for GPU 2 by default). While a model loads, the tray icon and the panel's status dots
   show that GPU's colour dimmed; once the model answers, the colour brightens with a faint glow,
@@ -126,9 +130,16 @@ plan's exact `size_bytes` as `confirm_bytes`). `[online] authors` sets whose rep
 ### Fine-tuning
 
 Training runs inside the Unsloth Studio app; the **Fine-tuning** card and the training tools
-watch and control it through Studio's own API. To set it up, make a full-access key in Studio
-(Settings > API), put it in `config.toml` as `[studio] api_key`, and restart unsloth-mcp. Studio
-must be open. It is found on ports 8888 to 8908, or set `[studio] url`.
+watch and control it through Studio's own API. The card shows each step the first time:
+
+1. Open Unsloth Studio. The card finds it on ports 8888 to 8908 (or set `[studio] url`).
+2. In Studio, go to Settings > API & Deploy, press **Create token** and leave it on Full access.
+3. Paste the token into the card. Studio checks it, then it is kept as plain text in
+   `~/.unsloth-mcp/studio_key.json`, on this PC only. **Disconnect from Studio** forgets it.
+
+Then choose a model, the examples to learn from and a length, and press **Review the run**. For
+a first try, keep the smallest model, the practice data and the quick test. When a run is done,
+**Save it for chatting** turns it into a GGUF that Studio's chat can load.
 
 An MCP client can't start a run. `start_training` puts a request in the panel with the model,
 dataset, settings, Studio's memory estimate and the loaded models it would unload. Nothing
@@ -186,6 +197,27 @@ VRAM and 2 GB of RAM of headroom) and saves a JSON report in `~/.unsloth-mcp/`.
 
 If a preset loads but its speed is far below the others, Windows may have spilled VRAM into
 shared system memory. Treat that preset as not fitting.
+
+### The monitor
+
+The Memory card shows every GPU, and its two buttons open the monitor: load, memory, temperature and
+power for each GPU, plus CPU and RAM, in the style you picked.
+
+- **Expand** fills the page and adds two minutes of history. Esc closes it.
+- **Own window** opens it apart from the browser, without a frame: drag it by the top, pull any edge,
+  minimise, full screen (or double-click the top) and close. It shrinks to fit when small.
+- In styles with a 3D scene, drag the card's bottom edge to change its height. Double-click resets it.
+
+The frameless window needs one more install. Without it, the button opens a normal browser window:
+
+```powershell
+.venv\Scripts\pip install ".[tray,monitor]"
+```
+
+It uses the WebView2 that comes with Windows 11, draws 20 frames a second, and stops while minimised. Set
+**Effects** to Calm or Off to use less. GPU readings are taken in the server, once a second at most
+however many monitors are open, and not at all when none is. How to check the numbers against other
+tools is planned in [docs/monitor-verification.md](docs/monitor-verification.md) and has not been done yet.
 
 ## Tools
 

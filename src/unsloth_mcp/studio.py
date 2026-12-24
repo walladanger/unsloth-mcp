@@ -16,7 +16,7 @@ from urllib.parse import quote, urlparse
 
 import httpx
 
-from .config import StudioConfig
+from .config import StudioConfig, save_studio_key
 
 SERVICE = "Unsloth UI Backend"  # what Studio's /api/health calls itself
 PORTS = range(8888, 8909)  # the ports Studio's own launcher looks at
@@ -26,8 +26,17 @@ NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,79}$")
 TRAINING_TYPES = ("LoRA/QLoRA", "Full Finetuning", "Continued Pretraining")
 FORMATS = ("auto", "alpaca", "chatml", "sharegpt", "conversational", "raw")
 EXPORTS = ("gguf", "merged", "lora")
-NO_KEY = ("No Unsloth Studio API key is set. Make one in Studio (Settings > API) and put it in "
-          "config.toml as [studio] api_key, then restart unsloth-mcp.")
+NO_KEY = ("unsloth-mcp is not connected to Unsloth Studio yet. The user can connect it in the "
+          "control panel's Fine-tuning card, which shows each step.")
+KEY = re.compile(r"^sk-unsloth-[\w-]{4,200}$")
+# What a run uses unless told otherwise; the start_training tool and the panel share these.
+DEFAULTS: dict[str, Any] = {
+    "gguf_variant": "", "dataset": "", "local_dataset": "", "project_name": "",
+    "training_type": "LoRA/QLoRA", "dataset_format": "auto", "subset": "", "train_split": "train",
+    "max_seq_length": 1024, "num_epochs": 1, "max_steps": None, "learning_rate": 2e-4,
+    "batch_size": 1, "gradient_accumulation_steps": 4, "load_in_4bit": True,
+    "lora_r": 16, "lora_alpha": 16}
+PANEL_FIELDS = {"model", "gguf_variant", "dataset", "local_dataset", "project_name", "max_steps"}
 
 
 class StudioError(RuntimeError):
@@ -101,21 +110,22 @@ class StudioClient:
                           "Open it, or set [studio] url in config.toml.")
 
     async def call(self, method: str, path: str, *, json: Any = None, params: Any = None,
-                   timeout: float = 30.0) -> dict[str, Any]:
-        if not self.cfg.api_key:
+                   timeout: float = 30.0, key: str | None = None) -> dict[str, Any]:
+        key = key or self.cfg.api_key
+        if not key:
             raise StudioError(NO_KEY)
         base = await self.base_url()
         try:
             async with self._http(timeout) as c:
                 r = await c.request(method, base + path, json=json, params=params,
-                                    headers={"Authorization": f"Bearer {self.cfg.api_key}"})
+                                    headers={"Authorization": f"Bearer {key}"})
         except httpx.ReadTimeout as exc:
             raise StudioTimeout("Studio has not answered yet.") from exc
         except httpx.HTTPError as exc:
             raise StudioError(f"Lost the connection to Unsloth Studio: {exc}") from exc
         if r.status_code in (401, 403):
-            raise StudioError("Studio refused the API key. It needs a full-access key from "
-                              f"Settings > API. ({_detail(r)})", r.status_code)
+            raise StudioError("Studio refused the key. It needs a token with Full access, from "
+                              f"Settings > API & Deploy. ({_detail(r)})", r.status_code)
         if r.status_code >= 300:
             raise StudioError(f"Studio: {_detail(r)}", r.status_code)
         try:
@@ -199,6 +209,30 @@ class StudioRuns:
         self.request: dict[str, Any] | None = None  # the latest, whatever became of it
         self.started: dict[str, Any] | None = None  # the last run started here: its job and GPUs
 
+    # ---- set up ----------------------------------------------------------------------
+    async def setup(self) -> dict[str, Any]:
+        """How far the connection to Studio is: no_studio, no_key, key_refused or ready."""
+        try:
+            url = await self.client.base_url()
+        except StudioError as exc:
+            return {"stage": "no_studio", "url": None, "message": str(exc)}
+        if not self.client.cfg.api_key:
+            return {"stage": "no_key", "url": url, "message": NO_KEY}
+        return {"stage": "ready", "url": url, "message": ""}
+
+    async def connect(self, key: str) -> None:
+        """Try a key on Studio and keep it only if Studio accepts it."""
+        key = key.strip()
+        if not KEY.match(key):
+            raise ValueError("That does not look like a Studio token. It starts with sk-unsloth-.")
+        await self.client.call("GET", "/api/train/status", key=key)
+        save_studio_key(key)
+        self.client.cfg.api_key = key
+
+    def disconnect(self) -> None:
+        save_studio_key("")
+        self.client.cfg.api_key = ""
+
     # ---- read ------------------------------------------------------------------------
     async def status(self, points: int = 20) -> dict[str, Any]:
         st = await self.client.call("GET", "/api/train/status")
@@ -243,7 +277,8 @@ class StudioRuns:
             r["state"], r["message"] = "expired", "Nobody started it within a day."
         return r
 
-    async def ask(self, run: dict[str, Any], will_unload: list[str]) -> dict[str, Any]:
+    async def ask(self, run: dict[str, Any], will_unload: list[str],
+                  by: str = "app") -> dict[str, Any]:
         """Keep a run for the user to start. Starts nothing."""
         now = self.request_view()
         if now and now["state"] in ("waiting_for_user", "starting"):
@@ -256,7 +291,7 @@ class StudioRuns:
         self.request = {
             "id": f"mcp-{uuid.uuid4().hex}", "state": "waiting_for_user", "created": time.time(),
             "message": "Waiting for the user to press Start in the control panel.",
-            "run": run, "plan": plan, "will_unload": will_unload, "job_id": None,
+            "by": by, "run": run, "plan": plan, "will_unload": will_unload, "job_id": None,
         }
         return self.request
 

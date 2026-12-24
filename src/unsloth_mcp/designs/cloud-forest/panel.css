@@ -1,0 +1,61 @@
+/* Cloud forest: three treelines in the mist, and cards that fill like rain gauges */
+body{background:linear-gradient(light-dark(#f3f8ef,#0b2c33),light-dark(#cfe4dc,#0a2320) 55%,light-dark(#a9ccc0,#061512)) fixed;min-height:100vh}
+html::before,body::before,body::after{content:"";position:fixed;z-index:-1;inset:auto 0 0;height:58vh;background:light-dark(#b5d5c9,#0d3530);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 400' preserveAspectRatio='none'%3E%3Cpath d='M0 400L0 214L0 214C-4 137 38 137 34 211L34 211C30 145 68 145 64 205L64 205C57 113 128 113 121 191L121 191C114 106 184 106 177 184L177 184C172 127 221 127 216 185L216 185C213 95 246 95 243 187L243 187C237 119 299 119 293 192L293 192C290 111 322 111 319 193L319 193C314 108 367 108 362 187L362 187C357 105 407 105 402 175L402 175C398 78 438 78 434 162L434 162C431 102 464 102 461 149L461 149C454 84 528 84 521 128L521 128C515 42 577 42 571 122L571 122C565 42 630 42 624 130L624 130C617 77 690 77 683 148L683 148C677 62 743 62 737 159L737 159C732 94 782 94 777 162L777 162C772 76 822 76 817 160L817 160C812 66 866 66 861 156L861 156C855 67 919 67 913 157L913 157C909 99 949 99 945 163L945 163C940 112 994 112 989 177L989 177C983 96 1042 96 1036 197L1036 197C1029 116 1101 116 1094 216L1094 216C1088 146 1153 146 1147 220L1147 220C1142 152 1190 152 1185 213L1185 213C1178 116 1249 116 1242 194L1242 194C1235 116 1307 116 1300 177L1300 177C1297 102 1331 102 1328 173L1328 173C1322 101 1385 101 1379 172L1379 172C1375 105 1420 105 1416 175L1416 175C1410 120 1471 120 1465 177L1465 177C1458 118 1530 118 1523 169L1523 169C1519 90 1563 90 1559 158L1559 158C1553 80 1616 80 1610 139L1600 400Z'/%3E%3C/svg%3E") bottom/100% 100% no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 400' preserveAspectRatio='none'%3E%3Cpath d='M0 400L0 214L0 214C-4 137 38 137 34 211L34 211C30 145 68 145 64 205L64 205C57 113 128 113 121 191L121 191C114 106 184 106 177 184L177 184C172 127 221 127 216 185L216 185C213 95 246 95 243 187L243 187C237 119 299 119 293 192L293 192C290 111 322 111 319 193L319 193C314 108 367 108 362 187L362 187C357 105 407 105 402 175L402 175C398 78 438 78 434 162L434 162C431 102 464 102 461 149L461 149C454 84 528 84 521 128L521 128C515 42 577 42 571 122L571 122C565 42 630 42 624 130L624 130C617 77 690 77 683 148L683 148C677 62 743 62 737 159L737 159C732 94 782 94 777 162L777 162C772 76 822 76 817 160L817 160C812 66 866 66 861 156L861 156C855 67 919 67 913 157L913 157C909 99 949 99 945 163L945 163C940 112 994 112 989 177L989 177C983 96 1042 96 1036 197L1036 197C1029 116 1101 116 1094 216L1094 216C1088 146 1153 146 1147 220L1147 220C1142 152 1190 152 1185 213L1185 213C1178 116 1249 116 1242 194L1242 194C1235 116 1307 116 1300 177L1300 177C1297 102 1331 102 1328 173L1328 173C1322 101 1385 101 1379 172L1379 172C1375 105 1420 105 1416 175L1416 175C1410 120 1471 120 1465 177L1465 177C1458 118 1530 118 1523 169L1523 169C1519 90 1563 90 1559 158L1559 158C1553 80 1616 80 1610 139L1600 400Z'/%3E%3C/svg%3E") bottom/100% 100% no-repeat}
+body::before{height:44vh;background:linear-gradient(light-dark(#82b7a5,#0a2b27),light-dark(#9cc8b9,#0c302b));-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 400' preserveAspectRatio='none'%3E%3Cpath d='M0 400L0 113L0 113C-11 40 100 40 89 116L89 116C80 32 170 32 161 141L161 141C148 65 284 65 271 173L271 173C260 73 373 73 362 169L362 169C356 69 419 69 413 164L413 164C401 63 524 63 512 173L512 173C501 121 614 121 603 186L603 186C596 121 670 121 663 179L663 179C653 67 753 67 743 149L743 149C734 51 826 51 817 124L817 124C807 50 913 50 903 122L903 122C891 61 1011 61 999 134L999 134C991 68 1074 68 1066 132L1066 132C1053 30 1184 30 1171 119L1171 119C1164 27 1238 27 1231 126L1231 126C1225 70 1291 70 1285 145L1285 145C1274 84 1385 84 1374 178L1374 178C1367 126 1439 126 1432 186L1432 186C1419 123 1550 123 1537 171L1537 171C1525 97 1648 97 1636 165L1600 400Z'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 400' preserveAspectRatio='none'%3E%3Cpath d='M0 400L0 113L0 113C-11 40 100 40 89 116L89 116C80 32 170 32 161 141L161 141C148 65 284 65 271 173L271 173C260 73 373 73 362 169L362 169C356 69 419 69 413 164L413 164C401 63 524 63 512 173L512 173C501 121 614 121 603 186L603 186C596 121 670 121 663 179L663 179C653 67 753 67 743 149L743 149C734 51 826 51 817 124L817 124C807 50 913 50 903 122L903 122C891 61 1011 61 999 134L999 134C991 68 1074 68 1066 132L1066 132C1053 30 1184 30 1171 119L1171 119C1164 27 1238 27 1231 126L1231 126C1225 70 1291 70 1285 145L1285 145C1274 84 1385 84 1374 178L1374 178C1367 126 1439 126 1432 186L1432 186C1419 123 1550 123 1537 171L1537 171C1525 97 1648 97 1636 165L1600 400Z'/%3E%3C/svg%3E")}
+body::after{height:27vh;background:light-dark(#3f8871,#04110f);-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 400' preserveAspectRatio='none'%3E%3Cpath d='M0 400L0 151L0 151C-18 55 167 55 149 152L149 152C134 65 288 65 273 122L273 122C252 49 470 49 449 134L449 134C431 60 621 60 603 154L603 154C583 81 790 81 770 161L770 161C751 63 949 63 930 184L930 184C909 96 1130 96 1109 142L1109 142C1092 65 1264 65 1247 144L1247 144C1229 23 1412 23 1394 126L1394 126C1377 42 1555 42 1538 124L1538 124C1524 73 1672 73 1658 159L1600 400Z'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 400' preserveAspectRatio='none'%3E%3Cpath d='M0 400L0 151L0 151C-18 55 167 55 149 152L149 152C134 65 288 65 273 122L273 122C252 49 470 49 449 134L449 134C431 60 621 60 603 154L603 154C583 81 790 81 770 161L770 161C751 63 949 63 930 184L930 184C909 96 1130 96 1109 142L1109 142C1092 65 1264 65 1247 144L1247 144C1229 23 1412 23 1394 126L1394 126C1377 42 1555 42 1538 124L1538 124C1524 73 1672 73 1658 159L1600 400Z'/%3E%3C/svg%3E")}
+html{background:light-dark(#dbe9e2,#071a17)}
+body{position:relative;z-index:0}
+h1,h2,h3,.brand{font-weight:700;letter-spacing:-.025em}
+.card > h2{font-size:21px}
+.top{background:color-mix(in srgb,var(--panel) 82%,transparent);backdrop-filter:blur(16px);border-bottom:0}
+.card{border:0;padding:20px 22px}
+button{border-radius:99px;padding-inline:16px}
+.modes button,.repo-list button,.style-pick{border-radius:var(--r-sm)}
+.swatches button,.styles-top button,.stylepick .ghost{padding:0}
+.stylepick .ghost{width:36px}
+.inst,.preset{border:0;background:var(--panel2)}
+.preset.pick{background:var(--sel-bg)}
+
+/* rain gauges: the card itself fills up */
+#memory{background:none;box-shadow:none;padding:4px 0}
+#memory h2{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+#memory .meter{counter-reset:pct var(--pct);position:relative;isolation:isolate;overflow:hidden;min-height:176px;border-radius:var(--r);padding:18px 22px;background:var(--panel);box-shadow:var(--shadow);display:flex;flex-direction:column;justify-content:space-between}
+#memory .meter::before{content:"";position:absolute;z-index:-1;inset:auto 0 0;height:calc(var(--pct)*1% + 8px);
+  background:color-mix(in srgb,var(--gauge,var(--acc)) 46%,var(--panel));
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 20' preserveAspectRatio='none'%3E%3Cpath d='M0 10C40 -4 80 -4 120 10S200 24 240 10V20H0Z'/%3E%3C/svg%3E") 0 0/240px 14px repeat-x,linear-gradient(#000 0 0) 0 13px/100% 100% no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 20' preserveAspectRatio='none'%3E%3Cpath d='M0 10C40 -4 80 -4 120 10S200 24 240 10V20H0Z'/%3E%3C/svg%3E") 0 0/240px 14px repeat-x,linear-gradient(#000 0 0) 0 13px/100% 100% no-repeat}
+#memory .meter::after{content:counter(pct) "%";font:700 58px/1 var(--head);letter-spacing:-.05em}
+#memory .row{flex-direction:column;gap:0;font-size:16px;font-weight:600}
+#memory .val{font-weight:500;color:var(--ink);opacity:.8}
+#memory .prog{display:none}
+#memory .facts .tag{background:var(--panel);color:var(--ink);padding:5px 12px;border-radius:99px}
+
+/* with the 3D forest on, the drawn treelines step aside */
+#scene{position:fixed;height:calc(640px + var(--extra,0px));-webkit-mask:linear-gradient(#000 70%,transparent);mask:linear-gradient(#000 70%,transparent)}
+.has-scene::before,.has-scene body::before,.has-scene body::after{content:none}
+.has-scene #memory{padding-top:calc(220px + var(--extra,0px))}
+.has-scene #memory .meter{background:color-mix(in srgb,var(--panel) 80%,transparent);backdrop-filter:blur(10px)}
+/* water in the rain gauges keeps moving */
+[data-fx=full] #memory .meter::before{animation:water 7s linear infinite}
+@keyframes water{to{-webkit-mask-position:240px 0,0 13px;mask-position:240px 0,0 13px}}
+/* tabs: a leaf that stretches from one word to the next */
+.tab-set{gap:2px;padding:6px;border-radius:99px;background:color-mix(in srgb,var(--panel) 88%,transparent);backdrop-filter:blur(14px);margin-inline:auto;flex:0 1 auto;max-width:100%}
+#tabs button{z-index:1;border-radius:99px;padding-inline:20px}
+#tabs button[aria-current]{color:var(--pri-ink)}
+#tabs button[aria-current]::after{border-radius:99px}
+.tab-mark{inset:6px auto 6px 0;height:auto;border-radius:22px 6px 22px 6px;background:var(--pri-bg)}
+[data-fx=full] .tab-mark{transition:transform .6s linear(0,.32 12%,.86 26%,1.1 38%,1.12 46%,1.02 64%,.98 76%,1),width .45s ease-out,border-radius .3s}
+/* opening: cards unfurl like leaves on a branch */
+[data-fx=full] .opening{transform-origin:calc(50% - var(--dir)*50%) 0;animation:unfurl .95s calc(var(--i)*90ms) linear(0,.28 11%,.8 25%,1.05 37%,1.08 45%,1.02 60%,.99 76%,1) both}
+@keyframes unfurl{from{opacity:0;transform:rotate(calc(var(--dir)*13deg)) scale(.35) translateY(70px);border-radius:140px 12px 140px 12px}30%{opacity:1}}
+/* actions: rings on water */
+.press::before{border:0;box-shadow:inset 0 0 0 2px var(--acc),inset 0 0 0 16px transparent,inset 0 0 0 18px color-mix(in srgb,var(--acc) 55%,transparent),inset 0 0 0 34px transparent,inset 0 0 0 35px color-mix(in srgb,var(--acc) 35%,transparent);animation-duration:1.1s}
+.inst{position:relative;overflow:hidden;isolation:isolate}
+[data-fx=full] .inst[data-state=starting]::before{content:"";position:absolute;z-index:-1;inset:-40% -20%;background:radial-gradient(closest-side,color-mix(in srgb,var(--acc) 38%,transparent),transparent);animation:breathe 2.8s var(--clock) ease-in-out infinite}
+@keyframes breathe{0%,100%{transform:scale(.5);opacity:.4}50%{transform:none;opacity:1}}
+.now-ready{animation:bloom 1s linear(0,.8 25%,1.1 40%,1.03 58%,.99 75%,1)}
+@keyframes bloom{from{transform:scale(.9);box-shadow:0 0 0 0 var(--acc)}to{transform:none;box-shadow:0 0 0 26px transparent}}
+@media(max-width:900px){.has-scene #memory{padding-top:calc(120px + var(--extra,0px))}.tab-set{border-radius:18px}}
+/* monitor */
+#memory .mon-stats{opacity:.85}
+.mon #memory .meter::after{font-size:46px}
+#memory .meter.unknown::after{content:"?"}

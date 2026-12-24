@@ -129,8 +129,9 @@ def test_presets_from_config_and_choice(tmp_path: Path):
 
 
 def test_unsloth_panel_style_is_known():
-    from unsloth_mcp.panel import STATIC, STYLES
-    assert {"unsloth", "unsloth-light", "unsloth-dark"} <= STYLES
+    from unsloth_mcp.panel import STATIC
+    from unsloth_mcp.styles import Library
+    assert all(Library().valid(s) for s in ("unsloth", "unsloth-light", "unsloth-dark"))
     css = (STATIC / "panel.css").read_text(encoding="utf-8")
     assert "[data-style^=unsloth]" in css and "#17b88b" in css
     assert not (STATIC / "brand").exists()  # Unsloth's logo is never shipped

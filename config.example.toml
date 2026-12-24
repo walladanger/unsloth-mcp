@@ -72,7 +72,9 @@ max_request_mb = 64
 autoload_on_start = false        # true: load the default model when the MCP server starts
 panel_style = "smolagent"        # control panel look: smolagent, smolagent-light, smolagent-dark,
                                  # revline-garage, revline-telemetry, revline-studio-day, revline-studio-night,
-                                 # unsloth, unsloth-light, unsloth-dark (also switches the tray icon)
+                                 # unsloth, unsloth-light, unsloth-dark (also switches the tray icon),
+                                 # faceplate, observatory, thermal, cloud-forest, blueprint,
+                                 # or the id of a design system you added
 max_models = 3                   # models loaded at the same time (subject to available memory)
 # Status-light colour for each GPU, by nvidia-smi number (run nvidia-smi -L to see them).
 # The tray icon and the panel show a GPU's colour dimmed while a model loads on it, then
@@ -89,5 +91,5 @@ allow_agent_downloads = false    # true: MCP clients may start a download (after
 
 [studio]                         # fine-tuning, which runs in the Unsloth Studio app
 url = ""                         # empty: find Studio on this PC (ports 8888 to 8908)
-api_key = ""                     # a full-access key from Studio's Settings > API; keep it private
-                                 # (or set the UNSLOTH_STUDIO_API_KEY environment variable)
+api_key = ""                     # easier: paste the token in the panel's Fine-tuning card, which wins
+                                 # over this and over the UNSLOTH_STUDIO_API_KEY environment variable

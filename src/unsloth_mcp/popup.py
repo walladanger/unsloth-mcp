@@ -16,6 +16,7 @@ from typing import Any
 
 import httpx
 
+from . import styles
 from .tray import DIM, FALLBACK_LIT, _hex, dim
 
 PALETTES = {  # from the panel styles: Unsloth dark, and SmolAgent graphite
@@ -89,7 +90,7 @@ class Popup:  # pragma: no cover - needs a display
 
         self.tk = tk
         self.base = base.rstrip("/")
-        self.p = PALETTES["unsloth" if style.startswith("unsloth") else "smolagent"]
+        self.p = styles.palette(style) or PALETTES["unsloth" if style.startswith("unsloth") else "smolagent"]
         self.poll_ms = poll_ms
         self.root = root = tk.Tk()
         root.title("unsloth-mcp")

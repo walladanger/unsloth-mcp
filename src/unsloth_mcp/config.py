@@ -179,6 +179,32 @@ def save_user_colors(colors: dict, saved: list, pulse: bool | None = None) -> di
     return data
 
 
+def studio_key_path() -> Path:
+    """The Studio key pasted in the panel; it wins over config.toml and the environment."""
+    return Path.home() / ".unsloth-mcp" / "studio_key.json"
+
+
+def load_studio_key() -> str:
+    try:
+        key = json.loads(studio_key_path().read_text(encoding="utf-8")).get("api_key")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return key if isinstance(key, str) else ""
+
+
+def save_studio_key(key: str) -> None:
+    """Keep the key for the next start; an empty key forgets it."""
+    path = studio_key_path()
+    if not key:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Only this user may read it. (Windows ignores the mode; the home folder is private there.)
+    with open(path, "w", encoding="utf-8",
+              opener=lambda p, flags: os.open(p, flags, 0o600)) as f:
+        json.dump({"api_key": key}, f)
+
+
 def gpu_color(cfg: Config, index: int | str) -> str | None:
     """The configured status colour for a GPU index, or None."""
     return cfg.mcp.gpu_colors.get(str(index))
@@ -228,6 +254,8 @@ def load_config(path: str | Path | None = None) -> Config:
         raise ValueError(f"[defaults] preset '{cfg.defaults.preset}' is not defined")
     if cfg.engine.backend not in ("unsloth", "llama-server"):
         raise ValueError("[engine] backend must be 'unsloth' or 'llama-server'")
+    if key := load_studio_key():
+        cfg.studio.api_key = key
     user = load_user_colors()  # the panel's picks win over config.toml
     cfg.mcp.gpu_colors = {**cfg.mcp.gpu_colors, **user["colors"]}
     if user["pulse"] is not None:

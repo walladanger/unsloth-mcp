@@ -187,6 +187,10 @@ class EngineSupervisor:
     def active(self) -> bool:
         return self._proc is not None
 
+    @property
+    def maybe_starting(self) -> bool:
+        return self._state == "starting"
+
     # ---- helpers -------------------------------------------------------------------
     @property
     def api_key(self) -> str:

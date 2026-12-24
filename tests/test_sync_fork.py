@@ -12,7 +12,8 @@ WORKING = "feat/mine"
 
 
 def git(repo, *args):
-    identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "core.autocrlf=false"]
+    identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "core.autocrlf=false",
+                "-c", "safe.bareRepository=all"]
     done = subprocess.run(["git", "-C", str(repo), *identity, *args], capture_output=True, text=True, check=True)
     return done.stdout.strip()
 

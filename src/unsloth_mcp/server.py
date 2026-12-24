@@ -317,14 +317,15 @@ class Controller:
         return self.downloads.start(plan, confirm_bytes)
 
     # ---- fine-tuning (in Unsloth Studio) ---------------------------------------------
-    async def request_training(self, *, gpus: list[str] | None = None, **spec: Any) -> dict:
+    async def request_training(self, *, gpus: list[str] | None = None, by: str = "app",
+                               **spec: Any) -> dict:
         wanted = list(self.cfg.defaults.gpus) if gpus is None else gpus
         cards = await anyio.to_thread.run_sync(list_gpus)
         idx = resolve_gpus(wanted, cards)
         if cards and (missing := set(idx) - {g["index"] for g in cards}):
             raise ValueError(f"No such GPU: {sorted(missing)}.")
-        run = studio.build_run(gpu_ids=idx, **spec)
-        return await self.studio.ask(run, self.mgr.gpu_conflicts("", idx))
+        run = studio.build_run(gpu_ids=idx, **{**studio.DEFAULTS, **spec})
+        return await self.studio.ask(run, self.mgr.gpu_conflicts("", idx), by)
 
     async def start_training(self, request_id: str) -> dict[str, Any]:
         """Start the waiting run. Only the control panel calls this, when the user says so."""

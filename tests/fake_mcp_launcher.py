@@ -1,8 +1,10 @@
 """Launch the real MCP server with a platform-independent fake nvidia-smi."""
 
+import math
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 from unittest.mock import patch
 
@@ -31,6 +33,15 @@ def fake_engine_alloc_mib() -> int:
 
 def run_fake_smi(used_file: Path, args, **kwargs):
     used = int(used_file.read_text()) + fake_engine_alloc_mib()
+    if any("temperature.gpu" in str(a) for a in args):  # the monitor's reading (telemetry.SMI_FIELDS)
+        phase = time.time() / 9
+        out = ""
+        for i, name, mem, total, watts in ((0, "4070", 900, 12282, 200), (1, "3090", used, 24576, 350),
+                                           (2, "3090", used, 24576, 350)):
+            load = round(50 + 45 * math.sin(phase + i * 1.7)) if i else 4
+            out += (f"{i}, NVIDIA GeForce RTX {name}, {load}, {mem}, {total}, {38 + load // 3}, "
+                    f"{25 + load * watts / 110:.2f}, {watts}.00, {300 + load * 15}\n")
+        return subprocess.CompletedProcess(args, 0, stdout=out, stderr="")
     rows = [
         ("0, NVIDIA GeForce RTX 4070, 900, 12282, 3, GPU-C, 07:00", "1"),  # display card, x1 slot
         (f"1, NVIDIA GeForce RTX 3090, {used}, 24576, 0, GPU-A, 01:00", "8"),

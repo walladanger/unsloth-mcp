@@ -6,7 +6,7 @@ import anyio
 import httpx
 import pytest
 
-from unsloth_mcp import server, studio
+from unsloth_mcp import config, server, studio
 from unsloth_mcp.config import Config, StudioConfig, load_config
 
 KEY = "sk-unsloth-test"
@@ -91,10 +91,11 @@ class LoadedModel:
 
 
 @pytest.fixture
-def rig(monkeypatch):
+def rig(monkeypatch, tmp_path):
     fake = FakeStudio()
     monkeypatch.setattr(server, "list_gpus", lambda: CARDS)
     monkeypatch.delenv("UNSLOTH_STUDIO_URL", raising=False)
+    monkeypatch.setattr(config, "studio_key_path", lambda: tmp_path / "studio_key.json")
     cfg = Config(studio=StudioConfig(api_key=KEY))
     cfg.defaults.gpus = ["3090"]
     mcp, ctl = server.build_server(cfg)
@@ -279,15 +280,16 @@ def test_finding_studio(rig, monkeypatch):
         client.cfg.url = "http://localhost:8890/"
         assert (await client.call("GET", "/api/train/runs"))["total"] == 1
         client.cfg.api_key = "wrong"
-        with pytest.raises(studio.StudioError, match="full-access key"):
+        with pytest.raises(studio.StudioError, match="Full access"):
             await client.call("GET", "/api/train/runs")
         client.cfg.api_key = ""
-        with pytest.raises(studio.StudioError, match="No Unsloth Studio API key"):
+        with pytest.raises(studio.StudioError, match="not connected"):
             await client.call("GET", "/api/train/runs")
     run(go)
 
 
 def test_key_comes_from_config_or_environment_and_is_not_printed(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "studio_key_path", lambda: tmp_path / "studio_key.json")
     p = tmp_path / "c.toml"
     p.write_text('[studio]\napi_key = "sk-unsloth-file"\n')
     monkeypatch.delenv("UNSLOTH_STUDIO_API_KEY", raising=False)
@@ -316,7 +318,76 @@ def test_the_panel_routes(rig):
             r = await c.post("/api/training", json={"action": "stop", "job_id": "job_1"})
             assert r.json()["status"] == "stopped"
             assert (await c.post("/api/training", json={"action": "x"})).status_code == 400
-            ctl.studio.client.cfg.api_key = ""
-            page = (await c.get("/api/training")).json()
-            assert not page["configured"] and "Settings > API" in page["error"]
+    run(go)
+
+
+def test_connecting_from_the_panel(rig, monkeypatch, tmp_path):
+    fake, ctl, mcp = rig
+    client = ctl.studio.client
+    client.cfg.api_key = ""
+    port, fake.port = fake.port, 1  # Studio is closed
+
+    async def go():
+        app = mcp.streamable_http_app()
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                     base_url="http://127.0.0.1:8765") as c:
+            async def stage():
+                return (await c.get("/api/training")).json()["stage"]
+
+            async def post(**body):
+                return await c.post("/api/training", json=body)
+
+            assert await stage() == "no_studio"
+            fake.port = port
+            assert await stage() == "no_key"
+            assert "sk-unsloth-" in (await post(action="connect", key="hello")).json()["error"]
+            r = await post(action="connect", key="sk-unsloth-wrong")
+            assert r.status_code == 400 and "Full access" in r.json()["error"]
+            assert client.cfg.api_key == "" and not config.studio_key_path().exists()
+            assert (await post(action="connect", key=f" {KEY}\n")).status_code == 200
+            assert await stage() == "ready"
+            r = await c.get("/api/training")
+            assert r.json()["saved_key"] and KEY not in r.text
+            toml = tmp_path / "c.toml"  # kept for the next start, ahead of config.toml
+            toml.write_text('[studio]\napi_key = "sk-unsloth-file"\n')
+            assert load_config(toml).studio.api_key == KEY
+            client.cfg.api_key = "sk-unsloth-revoked"
+            assert await stage() == "key_refused"
+            await post(action="disconnect")
+            assert await stage() == "no_key" and not config.studio_key_path().exists()
+    run(go)
+
+
+def test_a_run_made_in_the_panel_waits_for_start_too(rig):
+    fake, ctl, mcp = rig
+
+    async def go():
+        app = mcp.streamable_http_app()
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                     base_url="http://127.0.0.1:8765") as c:
+            options = (await c.get("/api/training?options=1")).json()
+            assert options["local"] == [] and options["trained"][0]["name"] == "run"
+            body = {"action": "request", "model": "unsloth/Qwen3.5-0.8B",
+                    "dataset": "unsloth/alpaca-cleaned", "max_steps": 60,
+                    "by": "app", "output_dir": "C:\\Windows"}  # only known fields get through
+            r = (await c.post("/api/training", json=body)).json()
+            assert r["state"] == "waiting_for_user" and r["by"] == "user"
+            assert "output_dir" not in r["run"] and r["run"]["max_steps"] == 60
+            assert not fake.running and fake.log == []
+            r = await c.post("/api/training", json={"action": "start", "request_id": r["id"]})
+            assert r.status_code == 200 and fake.running
+            fake.running = False
+            r = await c.post("/api/training", json={
+                "action": "export", "checkpoint": "D:\\out\\run", "name": "run"})
+            assert r.json()["started"]
+    run(go)
+
+
+def test_the_tool_and_the_panel_share_their_defaults(rig):
+    _, _, mcp = rig
+
+    async def go():
+        tool = next(t for t in await mcp.list_tools() if t.name == "start_training")
+        props = tool.input_schema["properties"]
+        assert {k: props[k].get("default") for k in studio.DEFAULTS} == studio.DEFAULTS
     run(go)
