@@ -27,7 +27,7 @@ h1,h2,h3,.brand{font-weight:600;letter-spacing:-.035em}
 /* the whole window is the camera's view */
 #scene{position:fixed}
 .has-scene body{background:var(--bg)}
-.has-scene #memory{padding:56px 4px 40px}
+.has-scene #memory{padding:calc(56px + var(--extra,0px)*.4) 4px calc(40px + var(--extra,0px)*.6)}
 .has-scene #memory .meter::before{color:#fff;text-shadow:0 2px 30px rgb(40 0 60/.55)}
 .has-scene #memory .val{color:#fff}
 .has-scene #memory .row{text-shadow:0 1px 8px rgb(20 0 40/.8)}
@@ -54,3 +54,8 @@ h1,h2,h3,.brand{font-weight:600;letter-spacing:-.035em}
 .now-ready{animation:cool 1.6s ease-out}
 @keyframes cool{from{filter:brightness(3.5) saturate(2);box-shadow:0 0 90px 20px #ffa01f}to{filter:none;box-shadow:0 0 0 0 transparent}}
 @media(max-width:900px){.tab-set{flex:0 0 100%;border-radius:16px}}
+/* monitor */
+#memory .mon-stats{order:4;color:#fff;text-shadow:0 1px 8px rgb(20 0 40/.8)}
+.mon #memory #mem{gap:22px 32px}
+.mon #memory .meter::before{font-size:clamp(40px,5vw,84px)}
+#memory .meter.unknown::before{content:"?"}

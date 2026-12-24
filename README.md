@@ -174,6 +174,27 @@ VRAM and 2 GB of RAM of headroom) and saves a JSON report in `~/.unsloth-mcp/`.
 If a preset loads but its speed is far below the others, Windows may have spilled VRAM into
 shared system memory. Treat that preset as not fitting.
 
+### The monitor
+
+The Memory card shows every GPU, and its two buttons open the monitor: load, memory, temperature and
+power for each GPU, plus CPU and RAM, in the style you picked.
+
+- **Expand** fills the page and adds two minutes of history. Esc closes it.
+- **Own window** opens it apart from the browser, without a frame: drag it by the top, pull any edge,
+  minimise, full screen (or double-click the top) and close. It shrinks to fit when small.
+- In styles with a 3D scene, drag the card's bottom edge to change its height. Double-click resets it.
+
+The frameless window needs one more install. Without it, the button opens a normal browser window:
+
+```powershell
+.venv\Scripts\pip install ".[tray,monitor]"
+```
+
+It uses the WebView2 that comes with Windows 11, draws 20 frames a second, and stops while minimised. Set
+**Effects** to Calm or Off to use less. GPU readings are taken in the server, once a second at most
+however many monitors are open, and not at all when none is. How to check the numbers against other
+tools is planned in [docs/monitor-verification.md](docs/monitor-verification.md) and has not been done yet.
+
 ## Tools
 
 | Tool | What it does |

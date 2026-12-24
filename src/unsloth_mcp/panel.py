@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+import importlib.util
+import re
+import subprocess
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
 from . import diagnostics as diag
+import anyio
 from starlette.requests import Request
 
-from . import styles
+from . import styles, telemetry
+from .supervisor import _no_window
 from .brand import brand_file
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
@@ -61,6 +67,31 @@ _CSP = ("default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' da
         "font-src 'self' data:; object-src 'none'; base-uri 'none'")
 
 
+class MonitorWindow:
+    """Opens the monitor in its own frameless window (monitor_window.py), one at a time."""
+
+    def __init__(self) -> None:
+        self.proc: subprocess.Popen | None = None
+
+    @staticmethod
+    def available() -> bool:
+        return importlib.util.find_spec("webview") is not None
+
+    def open(self, base: str, style: str, fx: str, background: str) -> str:
+        if self.proc is not None and self.proc.poll() is None:
+            return "already open"
+        self.proc = subprocess.Popen(
+            [sys.executable, "-m", "unsloth_mcp.monitor_window", "--base", base, "--style", style, "--fx", fx,
+             "--background", background],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **_no_window())
+        return "opened"
+
+
+def _on_this_pc(request: Request) -> bool:
+    return (request.url.hostname in _LOCAL_HOSTS and request.client is not None
+            and request.client.host in _LOCAL_HOSTS)
+
+
 def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
     library = styles.Library()
     style = ctl.cfg.mcp.panel_style if library.valid(ctl.cfg.mcp.panel_style) else "smolagent"
@@ -71,6 +102,51 @@ def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
     async def index(_request: Request) -> Response:
         diag.event("panel.open")
         return HTMLResponse(page, headers={"Content-Security-Policy": _CSP})
+
+    monitor_page = (STATIC / "monitor.html").read_text(encoding="utf-8").replace(
+        'data-style="smolagent"', f'data-style="{style}"', 1)
+    sampler, window = telemetry.Sampler(), MonitorWindow()
+
+    @mcp.custom_route("/monitor", methods=["GET"], include_in_schema=False)
+    async def monitor(request: Request) -> Response:
+        diag.event("panel.monitor")
+        # pywebview builds the functions behind the frameless window's buttons with `new Function`, so
+        # that one window needs unsafe-eval. The page itself never turns text into code.
+        own = request.query_params.get("window") == "1"
+        csp = f"{_CSP}; script-src 'self' 'unsafe-eval'" if own else _CSP
+        return HTMLResponse(monitor_page, headers={"Content-Security-Policy": csp})
+
+    @mcp.custom_route("/api/monitor", methods=["GET"], include_in_schema=False)
+    async def readings(_request: Request) -> Response:
+        try:
+            data = await anyio.to_thread.run_sync(sampler.read)
+            # only a starting engine is asked for its state: that is what notices it has become ready
+            starting = [s for s in ctl.mgr.all() if s.maybe_starting]
+            states = [await anyio.to_thread.run_sync(s.status) for s in starting]
+            busy = [i for st in states if st["state"] == "starting" for i in st["gpu_indices"] or []]
+            return JSONResponse({**data, "gpu_colors": ctl.cfg.mcp.gpu_colors, "loading": busy},
+                                headers={"Cache-Control": "no-store"})
+        except Exception as exc:  # noqa: BLE001  shown in the monitor
+            return _err(exc, 500)
+
+    @mcp.custom_route("/api/monitor/window", methods=["POST"], include_in_schema=False)
+    async def monitor_window(request: Request) -> Response:
+        # POST {style, fx, background}: open the frameless window on this PC. {"native": false}
+        # tells the page to open an ordinary browser window instead.
+        if not _same_origin(request):
+            return _err(PermissionError("Cross-site request refused."), 403)
+        try:
+            body = await _json_body(request)
+            if not _on_this_pc(request) or not window.available():
+                return JSONResponse({"native": False})
+            wanted, fx = str(body.get("style") or ""), str(body.get("fx") or "full")
+            colour = str(body.get("background") or "")
+            state = window.open(str(request.base_url).rstrip("/"), wanted if library.valid(wanted) else style,
+                                fx if fx in ("full", "calm", "off") else "full",
+                                colour if re.fullmatch(r"#[0-9a-fA-F]{6}", colour) else "#111316")
+            return JSONResponse({"native": True, "state": state})
+        except Exception as exc:  # noqa: BLE001  shown in the panel
+            return _err(exc)
 
     @mcp.custom_route("/static/{path:path}", methods=["GET"], include_in_schema=False)
     async def static(request: Request) -> Response:

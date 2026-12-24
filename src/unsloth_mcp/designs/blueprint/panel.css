@@ -34,7 +34,7 @@ button:hover{background:var(--panel2)}
 #memory .meter::after{content:"";position:absolute;inset:auto 0 0;height:9px;background:repeating-linear-gradient(90deg,var(--ink) 0 1px,transparent 1px 10%),linear-gradient(90deg,var(--ink) 0 0) 100% 0/1px 100% no-repeat}
 
 /* the card is drawn on the left of the sheet, its measurements on the right */
-.has-scene #memory{min-height:430px;padding-left:52%;display:grid;align-items:center}
+.has-scene #memory{min-height:calc(430px + var(--extra,0px));padding-left:52%;display:grid;align-items:center}
 .has-scene #memory h2{position:absolute;left:20px;top:18px;border:0}
 .has-scene #memory #mem{display:grid;gap:20px}
 .has-scene #memory .prog{height:30px;margin-top:6px}
@@ -53,12 +53,17 @@ button:hover{background:var(--panel2)}
 @keyframes draft{from{--pen:0%;background-size:0 0}60%{--pen:100%;background-size:0 0}to{--pen:100%}}
 [data-fx=full] .opening>*{animation:ink .5s calc(var(--i)*120ms + .62s) steps(14) both}
 @keyframes ink{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 -10px 0 0)}}
-/* actions: a drafter's cross-hair and circle; a ready model is stamped */
-.press::before{inset:-46px;background:linear-gradient(var(--acc) 0 0) 50% 50%/100% 1px no-repeat,linear-gradient(var(--acc) 0 0) 50% 50%/1px 100% no-repeat;border:1.5px dashed var(--acc);animation:compass .7s ease-out both}
-@keyframes compass{from{transform:scale(.2) rotate(-90deg);opacity:1}65%{transform:none;opacity:1}to{transform:none;opacity:0}}
+/* actions: a pressed button is hatched in; a ready model is stamped */
+.press{display:none}
+button:active:not(:disabled){background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--acc) 60%,transparent) 0 1.5px,transparent 1.5px 6px)}
 .inst{position:relative}
 [data-fx=full] .inst[data-state=starting]{border-color:transparent;background:linear-gradient(90deg,var(--acc) 60%,transparent 0) 0 0/16px 1.5px repeat-x,linear-gradient(90deg,var(--acc) 60%,transparent 0) 0 100%/16px 1.5px repeat-x,linear-gradient(var(--acc) 60%,transparent 0) 0 0/1.5px 16px repeat-y,linear-gradient(var(--acc) 60%,transparent 0) 100% 0/1.5px 16px repeat-y;animation:ants .7s var(--clock) linear infinite}
 @keyframes ants{to{background-position:16px 0,-16px 100%,0 -16px,100% 16px}}
 .now-ready .head .tag{animation:stamp .5s cubic-bezier(.2,.9,.3,1.3) both}
 @keyframes stamp{from{transform:scale(4) rotate(-24deg);opacity:0}60%{transform:scale(.92) rotate(-6deg);opacity:1}to{transform:none}}
-@media(max-width:900px){.has-scene #memory{padding:270px 20px 18px}#scene{inset:0 0 auto;width:100%;height:260px}}
+@media(max-width:900px){.has-scene #memory{padding:calc(270px + var(--extra,0px)) 20px 18px}#scene{inset:0 0 auto;width:100%;height:calc(260px + var(--extra,0px))}}
+/* monitor */
+#memory .mon-stats{font-family:var(--mono)}
+.mon #memory #mem{gap:12px}
+.mon #memory .prog{height:24px}
+@media(max-width:900px){.mon #memory #mem{grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px 24px}}

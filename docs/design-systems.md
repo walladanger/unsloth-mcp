@@ -63,7 +63,10 @@ The panel looks for familiar token names: `bg`, `background` or `well` for the p
 - `.opening` is on each card of a tab that has just opened. `--i` is the card's turn, `--dir` is
   1 or -1 for the side it comes from, and `--from-x`/`--from-y` is the pressed tab as seen from
   the card.
-- `.press` is a mark left where a button was pressed; `.press.big` is for the main button.
+- `.press` is a mark left where a button was pressed; `.press.big` is for the main button. Hide it
+  with `.press{display:none}` and give `button:active` a look of its own for a quieter press.
+- `--extra` is height the person or the monitor adds to the Memory card (it can be negative). Add it to
+  the card's padding and the scene's height, as the built-in designs do.
 - `.inst[data-state=starting]` is a model that is loading, and `.now-ready` one that just
   finished. For a loop, use `var(--clock)` as the delay so it stays smooth when the card redraws.
 - `.meter` has `--pct` (0 to 100, animated) and `--gauge` (the GPU's own colour).
