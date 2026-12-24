@@ -10,6 +10,7 @@ from . import diagnostics as diag
 from starlette.requests import Request
 
 from .brand import brand_file
+from .studio import NO_KEY, StudioError
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
 if TYPE_CHECKING:
@@ -175,6 +176,38 @@ def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
                 raise ValueError("confirm_bytes must be the plan's size_bytes.")
             diag.event("panel.download")
             return JSONResponse(await ctl.start_download(repo, quant, folder, confirm))
+        except Exception as exc:  # noqa: BLE001  shown in the panel
+            return _err(exc)
+
+    @mcp.custom_route("/api/training", methods=["GET", "POST"], include_in_schema=False)
+    async def training(request: Request) -> Response:
+        # GET: progress, the waiting request and recent runs. POST {action, ...}: start or
+        # decline the waiting request {request_id}, or stop the run {job_id}. Starting is only
+        # here, never an MCP tool, so a run always has the user's say-so.
+        if request.method == "GET":
+            out: dict[str, Any] = {"configured": bool(ctl.cfg.studio.api_key),
+                                   "request": ctl.studio.request_view()}
+            if not out["configured"]:
+                return JSONResponse({**out, "error": NO_KEY})
+            try:
+                out["status"] = await ctl.studio.status(200)
+                out["runs"] = (await ctl.studio.runs(5))["runs"]
+            except StudioError as exc:  # Studio being closed is normal, not a panel failure
+                out["error"] = str(exc)
+            return JSONResponse(out)
+        if not _same_origin(request):
+            return _err(PermissionError("Cross-site request refused."), 403)
+        try:
+            body = await _json_body(request)
+            action, rid = body.get("action"), str(body.get("request_id") or "")
+            if action == "start":
+                diag.event("panel.training_start")
+                return JSONResponse(await ctl.start_training(rid))
+            if action == "decline":
+                return JSONResponse(ctl.studio.close(rid, "declined", "The user declined it."))
+            if action == "stop":
+                return JSONResponse(await ctl.studio.stop(body.get("job_id")))
+            raise ValueError("action must be start, decline or stop.")
         except Exception as exc:  # noqa: BLE001  shown in the panel
             return _err(exc)
 

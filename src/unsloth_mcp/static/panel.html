@@ -51,6 +51,12 @@
       <h2>Connect your apps</h2>
       <div id="conn"><span class="muted">Nothing loaded.</span></div>
     </section>
+    <section class="card" id="training">
+      <h2>Fine-tuning</h2>
+      <div id="trainRequest"></div>
+      <div id="trainNow"><span class="muted">Loading…</span></div>
+      <div id="trainRuns"></div>
+    </section>
     <section class="card" id="speed">
       <h2>Speed results</h2>
       <p class="muted small">Press <b>Speed test</b> on a loaded model. Each result keeps its GPUs, so a three-card test can be compared with the two 3090s.</p>
@@ -133,5 +139,6 @@
 </main>
 <script src="static/diagnostics.js"></script>
 <script src="static/panel.js"></script>
+<script src="static/training.js"></script>
 </body>
 </html>

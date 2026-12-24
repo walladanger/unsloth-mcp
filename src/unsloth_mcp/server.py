@@ -19,6 +19,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from . import diagnostics as diag
 from . import fit as fitmod
 from . import online
+from . import studio
 from .config import Config
 from .coding import coding_system
 from .models import resolve_model, scan_model_dirs
@@ -33,6 +34,10 @@ Call server_status first. load_model (re)starts an instance with a model and a p
 so poll server_status until its state is "ready". chat and complete send a request to an
 instance. Apps that need a normal OpenAI- or Anthropic-style endpoint should use
 connection_info instead of chat.
+
+Fine-tuning runs in the Unsloth Studio app. training_status, list_training_runs and
+list_datasets read it. start_training only asks: tell the user to press Start in the control
+panel, then poll training_status. Don't load models on the GPUs a run is using.
 """
 
 
@@ -162,6 +167,8 @@ class Controller:
         self.mgr = EngineManager(cfg)
         self._mutation = anyio.Lock()
         self.downloads = online.Downloader()
+        self.studio = studio.StudioRuns(studio.StudioClient(
+            cfg.studio, lambda: {s.port for s in self.mgr.all() if s.active}))
 
     def default_opts(self, model: str) -> LoadOptions:
         d = self.cfg.defaults
@@ -309,6 +316,37 @@ class Controller:
             functools.partial(online.plan_download, repo, quant, folder or "", self.cfg.model_dirs))
         return self.downloads.start(plan, confirm_bytes)
 
+    # ---- fine-tuning (in Unsloth Studio) ---------------------------------------------
+    async def request_training(self, *, gpus: list[str] | None = None, **spec: Any) -> dict:
+        wanted = list(self.cfg.defaults.gpus) if gpus is None else gpus
+        cards = await anyio.to_thread.run_sync(list_gpus)
+        idx = resolve_gpus(wanted, cards)
+        if cards and (missing := set(idx) - {g["index"] for g in cards}):
+            raise ValueError(f"No such GPU: {sorted(missing)}.")
+        run = studio.build_run(gpu_ids=idx, **spec)
+        return await self.studio.ask(run, self.mgr.gpu_conflicts("", idx))
+
+    async def start_training(self, request_id: str) -> dict[str, Any]:
+        """Start the waiting run. Only the control panel calls this, when the user says so."""
+        async def free(gpu_ids: list[int]) -> None:
+            names = self.mgr.gpu_conflicts("", gpu_ids)
+            for name in names:
+                await self._unload(name)
+            if names:
+                await anyio.sleep(2)  # give the driver a moment to release VRAM
+
+        async with self._mutation:  # no model can load while the GPUs change hands
+            return await self.studio.start(request_id, free)
+
+    async def _refuse_if_training(self, gpus: list[str]) -> None:
+        busy = await self.studio.busy_gpus()
+        if busy is None:
+            return
+        idx = resolve_gpus(gpus, await anyio.to_thread.run_sync(list_gpus))
+        if not busy or not idx or set(busy) & set(idx):
+            raise RuntimeError("A training run is using these GPUs, and loading a model could "
+                               "crash it. Stop the run first, or pick another GPU.")
+
     # ---- speed -----------------------------------------------------------------------
     async def speed_test(self, instance: str = "main", max_tokens: int = 256) -> dict[str, Any]:
         """Time one fixed request on a loaded model and add it to the speed log."""
@@ -423,6 +461,7 @@ class Controller:
         if overrides.get("gpus") is not None:
             opts.gpus = list(overrides["gpus"])
 
+        await self._refuse_if_training(opts.gpus)
         sup = self.mgr.acquire(instance)
         # Unload first, so its memory counts as free when choosing a preset.
         if sup.active:
@@ -570,6 +609,113 @@ def build_server(cfg: Config) -> tuple[MCPServer, Controller]:
         """Progress of the current or last model download; cancel=true stops it (the partial
         file is kept and the next download of the same quant resumes it)."""
         return ctl.downloads.cancel() if cancel else ctl.downloads.status()
+
+    @mcp.tool()
+    @user_errors
+    async def training_status(points: int = 20) -> dict[str, Any]:
+        """Progress of the fine-tuning run in Unsloth Studio: phase, step, percent, loss, time
+        left, recent loss as [step, loss] pairs (at most `points`), and what became of the
+        last start_training request."""
+        return await ctl.studio.status(points)
+
+    @mcp.tool()
+    @user_errors
+    async def list_training_runs(limit: int = 20, run_id: str | None = None) -> dict[str, Any]:
+        """Past fine-tuning runs, newest first; with run_id, one run's settings and loss curve."""
+        return await ctl.studio.runs(limit, run_id)
+
+    @mcp.tool()
+    @user_errors
+    async def list_datasets(check: str | None = None, subset: str | None = None,
+                            split: str = "train") -> dict[str, Any]:
+        """Datasets Unsloth Studio has on this PC. With check (a Hugging Face dataset id or a
+        path from this list), report that dataset's format, columns and two sample rows."""
+        return await ctl.studio.datasets(check, subset, split)
+
+    @mcp.tool()
+    @user_errors
+    async def start_training(
+        model: str,
+        dataset: str = "",
+        local_dataset: str = "",
+        gguf_variant: str = "",
+        project_name: str = "",
+        training_type: str = "LoRA/QLoRA",
+        dataset_format: str = "auto",
+        subset: str = "",
+        train_split: str = "train",
+        max_seq_length: int = 1024,
+        num_epochs: int = 1,
+        max_steps: int | None = None,
+        learning_rate: float = 2e-4,
+        batch_size: int = 1,
+        gradient_accumulation_steps: int = 4,
+        load_in_4bit: bool = True,
+        lora_r: int = 16,
+        lora_alpha: int = 16,
+        gpus: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Ask the user to start a fine-tuning run. This does NOT start it: the run waits in
+        the control panel until the user presses Start there. Returns the settings, Studio's
+        memory estimate and the loaded models that would be unloaded to free the GPUs. Tell the
+        user, then poll training_status (its "request" shows started, declined or failed).
+
+        model: a Hugging Face id or a local model path.
+        gguf_variant: the quant to train when the model is a GGUF repo or folder, e.g. "UD-Q4_K_XL".
+        dataset: a Hugging Face dataset id; or local_dataset: a path from list_datasets.
+        training_type: "LoRA/QLoRA", "Full Finetuning" or "Continued Pretraining".
+        dataset_format: auto, alpaca, chatml, sharegpt, conversational or raw.
+        max_steps: stop after this many steps (good for a short test); omit for whole epochs.
+        gpus: by name or nvidia-smi number, e.g. ["3090"]; omit for the configured default.
+        """
+        req = await ctl.request_training(
+            model=model, dataset=dataset, local_dataset=local_dataset, gguf_variant=gguf_variant,
+            project_name=project_name, training_type=training_type,
+            dataset_format=dataset_format, subset=subset, train_split=train_split,
+            max_seq_length=max_seq_length, num_epochs=num_epochs, max_steps=max_steps,
+            learning_rate=learning_rate, batch_size=batch_size,
+            gradient_accumulation_steps=gradient_accumulation_steps, load_in_4bit=load_in_4bit,
+            lora_r=lora_r, lora_alpha=lora_alpha, gpus=gpus)
+        return {**req, "panel": f"http://{cfg.mcp.host}:{cfg.mcp.port}/#training"}
+
+    @mcp.tool()
+    @user_errors
+    async def stop_training(job_id: str | None = None,
+                            withdraw_request: bool = False) -> dict[str, Any]:
+        """Stop the fine-tuning run in progress at its next step and save it so far. Pass
+        job_id from training_status to be sure which run stops. withdraw_request=true instead
+        takes back a start_training request the user has not started yet."""
+        if withdraw_request:
+            req = ctl.studio.request_view()
+            if not req:
+                raise ValueError("No training request is waiting.")
+            return ctl.studio.close(req["id"], "withdrawn", "Taken back before it started.")
+        return await ctl.studio.stop(job_id)
+
+    @mcp.tool()
+    @user_errors
+    async def list_checkpoints() -> dict[str, Any]:
+        """Trained models and checkpoints in Unsloth Studio that export_model can export."""
+        return await ctl.studio.checkpoints()
+
+    @mcp.tool()
+    @user_errors
+    async def export_model(checkpoint: str, name: str, kind: str = "gguf",
+                           quantization: str = "Q4_K_M",
+                           max_seq_length: int = 2048) -> dict[str, Any]:
+        """Export a trained checkpoint (a path from list_checkpoints) to a new folder in
+        Unsloth Studio's exports folder. kind: gguf (with quantization, e.g. Q4_K_M or Q8_0),
+        merged (16-bit safetensors) or lora (the adapter only). Never uploads anything. It
+        needs GPU memory and can take minutes; poll export_status."""
+        return await ctl.studio.export(checkpoint, name, kind, quantization, max_seq_length)
+
+    @mcp.tool()
+    @user_errors
+    async def export_status(cancel_export_id: str | None = None) -> dict[str, Any]:
+        """Progress and output of the current or last export; cancel_export_id stops that one."""
+        if cancel_export_id:
+            return await ctl.studio.cancel_export(cancel_export_id)
+        return await ctl.studio.export_status()
 
     @mcp.tool()
     @user_errors

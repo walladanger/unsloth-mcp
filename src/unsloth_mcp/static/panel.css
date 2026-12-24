@@ -272,3 +272,15 @@ table.grid .nowrap{white-space:nowrap}
 .card{scroll-margin-top:84px}
 /* GPU picks in Load models: smaller ticks and dots than the status lights */
 #tripleRows .pg-card .dot,#gpuPick .gpu-tick .dot{width:10px;height:10px}
+
+/* fine-tuning */
+.train-kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:8px 0;font-size:14px}
+.train-kv dd{margin:0;overflow-wrap:anywhere}
+.loss-chart{display:block;width:100%;height:auto;margin-top:8px;touch-action:pan-y}
+.loss-chart text{fill:var(--mute);font-size:11px}
+.loss-chart .grid{stroke:var(--line);stroke-width:1}
+.loss-chart .line{fill:none;stroke:var(--fill);stroke-width:2;stroke-linejoin:round}
+.loss-chart .cross{stroke:var(--mute);stroke-width:1}
+.loss-chart .pt{fill:var(--fill);stroke:var(--panel);stroke-width:2}
+.loss-tip{margin:2px 0 8px}
+#trainRequest .dl-box{margin:0 0 14px}

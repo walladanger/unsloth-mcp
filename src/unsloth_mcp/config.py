@@ -111,12 +111,21 @@ class OnlineConfig:
 
 
 @dataclass
+class StudioConfig:
+    # The Unsloth Studio app that does the fine-tuning. Runs always wait for the user to press
+    # Start in the control panel, whatever an MCP client asks for.
+    url: str = ""  # empty: find it on this PC (ports 8888 to 8908)
+    api_key: str = field(default="", repr=False)  # a full-access key from Studio's Settings > API
+
+
+@dataclass
 class Config:
     engine: EngineConfig = field(default_factory=EngineConfig)
     defaults: LoadDefaults = field(default_factory=LoadDefaults)
     model_dirs: list[str] = field(default_factory=list)
     mcp: McpConfig = field(default_factory=McpConfig)
     online: OnlineConfig = field(default_factory=OnlineConfig)
+    studio: StudioConfig = field(default_factory=StudioConfig)
     presets: dict[str, Preset] = field(default_factory=default_presets)
 
 
@@ -192,6 +201,7 @@ def load_config(path: str | Path | None = None) -> Config:
         _apply(cfg.defaults, data.get("defaults", {}), "defaults")
         _apply(cfg.mcp, data.get("mcp", {}), "mcp")
         _apply(cfg.online, data.get("online", {}), "online")
+        _apply(cfg.studio, data.get("studio", {}), "studio")
         cfg.mcp.gpu_colors = _gpu_colors(cfg.mcp.gpu_colors)
         cfg.model_dirs = list(data.get("models", {}).get("dirs", cfg.model_dirs))
         if "presets" in data:
@@ -212,6 +222,8 @@ def load_config(path: str | Path | None = None) -> Config:
 
     if key := os.environ.get("UNSLOTH_API_KEY"):
         cfg.engine.api_key = key
+    if key := os.environ.get("UNSLOTH_STUDIO_API_KEY"):
+        cfg.studio.api_key = key
     if cfg.defaults.preset not in ("", "auto") and cfg.defaults.preset not in cfg.presets:
         raise ValueError(f"[defaults] preset '{cfg.defaults.preset}' is not defined")
     if cfg.engine.backend not in ("unsloth", "llama-server"):
