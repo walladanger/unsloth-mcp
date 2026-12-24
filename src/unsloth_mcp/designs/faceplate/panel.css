@@ -38,9 +38,9 @@ input,select,pre{background:light-dark(#eef0f1,#121415);box-shadow:inset 0 1px 3
 
 /* the spectrum runs behind the glass, above the read-outs */
 #memory{isolation:isolate;overflow:hidden}
-.has-scene #memory{padding-top:232px}
+.has-scene #memory{padding-top:calc(232px + var(--extra,0px))}
 .has-scene #memory h2{position:absolute;top:22px}
-#scene{height:290px;-webkit-mask:linear-gradient(#000 62%,transparent);mask:linear-gradient(#000 62%,transparent)}
+#scene{height:calc(290px + var(--extra,0px));-webkit-mask:linear-gradient(#000 62%,transparent);mask:linear-gradient(#000 62%,transparent)}
 /* tabs are piano keys; the lamp slides to the one that is down */
 .tab-set{gap:0;padding:0 0 7px;overflow-y:hidden}
 #tabs button{flex:1 1 0;min-width:max-content;min-height:52px;border-radius:0;color:var(--ink);background:linear-gradient(light-dark(#f3f4f5,#3b3f43),light-dark(#cfd3d6,#26292c));border:1px solid light-dark(#8f959a,#0a0b0c);margin-right:-1px;box-shadow:inset 0 1px 0 light-dark(#fff,rgb(255 255 255/.14)),0 5px 0 light-dark(#8f959a,#000)}
@@ -48,17 +48,20 @@ input,select,pre{background:light-dark(#eef0f1,#121415);box-shadow:inset 0 1px 3
 #tabs button[aria-current]{transform:translateY(4px);background:linear-gradient(light-dark(#c4c9cd,#1c1f21),light-dark(#d9dcdf,#2a2e31));box-shadow:inset 0 3px 7px rgb(0 0 0/.35),0 1px 0 light-dark(#8f959a,#000)}
 .tab-mark{z-index:1;top:11px;bottom:auto;height:4px;background:linear-gradient(90deg,transparent calc(50% - 16px),#6cc4ee 0 calc(50% + 16px),transparent 0);filter:drop-shadow(0 0 5px #6cc4ee)}
 /* opening: each module drops into its bay and seats with a knock */
-[data-fx=full] main{perspective:1500px}
 [data-fx=full] .opening{transform-origin:50% 0;animation:slot-in .62s calc(var(--i)*95ms) both}
 @keyframes slot-in{
-  0%{opacity:0;transform:rotateX(-78deg) translateY(-30px);filter:brightness(.35);animation-timing-function:cubic-bezier(.5,0,.8,.6)}
-  58%{opacity:1;transform:rotateX(0) translateY(9px);filter:brightness(1)}
+  0%{opacity:0;transform:perspective(1500px) rotateX(-78deg) translateY(-30px);filter:brightness(.35);animation-timing-function:cubic-bezier(.5,0,.8,.6)}
+  58%{opacity:1;transform:perspective(1500px) rotateX(0) translateY(9px);filter:brightness(1)}
   72%{transform:translateY(-4px)} 86%{transform:translateY(2px)} 100%{transform:none;filter:none}}
-/* actions: a ring of lamps round the key, and a lamp test when a model is ready */
-.press::before{border:0;background:repeating-conic-gradient(#6cc4ee 0 5deg,transparent 5deg 15deg);-webkit-mask:radial-gradient(circle,transparent 62%,#000 63% 69%,transparent 70%);mask:radial-gradient(circle,transparent 62%,#000 63% 69%,transparent 70%)}
+/* actions: the key itself goes down, so it needs no other mark; a lamp test when a model is ready */
+.press{display:none}
 .inst{position:relative;overflow:hidden}
 [data-fx=full] .inst[data-state=starting]::after{content:"";position:absolute;inset:auto 0 0;height:5px;background:repeating-linear-gradient(90deg,#6cc4ee 0 10px,transparent 10px 14px);-webkit-mask:linear-gradient(90deg,transparent,#000,transparent) 0/40% 100% no-repeat;mask:linear-gradient(90deg,transparent,#000,transparent) 0/40% 100% no-repeat;animation:scan 1.5s var(--clock) steps(24) infinite}
 @keyframes scan{from{-webkit-mask-position:-70% 0;mask-position:-70% 0}to{-webkit-mask-position:170% 0;mask-position:170% 0}}
 .now-ready{animation:lamp-test .9s steps(1)}
 @keyframes lamp-test{0%,24%,48%{box-shadow:inset 0 0 0 3px #6cc4ee,0 0 26px #6cc4ee}12%,36%,75%{box-shadow:none}}
-@media(max-width:900px){.has-scene #memory{padding-top:150px}#scene{height:210px}}
+@media(max-width:900px){.has-scene #memory{padding-top:calc(150px + var(--extra,0px))}#scene{height:calc(210px + var(--extra,0px))}}
+/* monitor */
+#memory .mon-stats{font:12px/1.5 var(--mono);color:#a9c0cb;letter-spacing:-.03em}
+.mon #memory{margin:7px}
+.mon #memory .val{font-size:22px}

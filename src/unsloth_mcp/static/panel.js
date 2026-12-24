@@ -108,6 +108,26 @@ function copyBtn(text) {
   return b;
 }
 
+function drawMemory(st) {
+  const mem = $("mem");
+  const meters = [...mem.querySelectorAll(".meter")], gauges = [];
+  for (const g of st.gpus || []) {
+    gauges.push(meter(`GPU ${g.index} · ${g.name.replace(/^NVIDIA (GeForce )?/, "")}`, g.used_mib / 1024,
+                     g.total_mib / 1024, gpuColors[String(g.index)] ||
+                     (Object.keys(gpuColors).length ? "var(--mute)" : undefined)));  // unused card: grey
+  }
+  const same = gauges.length > 0 && meters.length === gauges.length;
+  if (same) {
+    meters.forEach((m, n) => updateMeter(m, gauges[n]));
+    mem.querySelector(".facts").remove();
+  } else mem.replaceChildren(...gauges);
+  if (!st.gpus) mem.append(el("p", "muted", "nvidia-smi not found, so GPU memory is unknown."));
+  const free = el("div", "facts");
+  free.append(el("span", "tag acc", `${st.free_vram_gb ?? "?"} GB VRAM free on the chosen GPUs`),
+              el("span", "tag", `${st.free_ram_gb} GB RAM free`));
+  mem.append(free);
+}
+
 function render(s) {
   const st = s.status;
   gpuColors = s.gpu_colors || {};
@@ -127,24 +147,7 @@ function render(s) {
       `${i.instance} ${i.state}` + (i.load_options ? ` · ${fmtCtx(i.load_options.context_length)}` : "")).join("  |  ");
   }
 
-  // memory
-  const mem = $("mem");
-  const meters = [...mem.querySelectorAll(".meter")], gauges = [];
-  for (const g of st.gpus || []) {
-    gauges.push(meter(`GPU ${g.index} · ${g.name.replace(/^NVIDIA (GeForce )?/, "")}`, g.used_mib / 1024,
-                     g.total_mib / 1024, gpuColors[String(g.index)] ||
-                     (Object.keys(gpuColors).length ? "var(--mute)" : undefined)));  // unused card: grey
-  }
-  const same = gauges.length > 0 && meters.length === gauges.length;
-  if (same) {
-    meters.forEach((m, n) => updateMeter(m, gauges[n]));
-    mem.querySelector(".facts").remove();
-  } else mem.replaceChildren(...gauges);
-  if (!st.gpus) mem.append(el("p", "muted", "nvidia-smi not found, so GPU memory is unknown."));
-  const free = el("div", "facts");
-  free.append(el("span", "tag acc", `${st.free_vram_gb ?? "?"} GB VRAM free on the chosen GPUs`),
-              el("span", "tag", `${st.free_ram_gb} GB RAM free`));
-  mem.append(free);
+  if (!window.monitor.on) drawMemory(st);  // while expanded, the monitor draws its own
 
   // loaded models
   const inst = $("instances");
@@ -289,6 +292,7 @@ async function showLogs(name) {
 
 refresh();
 setInterval(refresh, 3000);
+document.addEventListener("monitor-closed", refresh);
 
 // ---- Load models: one card, three ways to load ---------------------------------------
 // one:   a model on a single GPU

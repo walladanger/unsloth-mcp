@@ -195,7 +195,7 @@ function armillary() {
 
 // ---- Thermal: heat rising off the cards; the pointer is warm too ----------------------
 function heat() {
-  const MAX = 6, scene = new T.Scene(), camera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const MAX = 8, scene = new T.Scene(), camera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const spots = Array.from({ length: MAX }, () => new T.Vector3());
   const mat = new T.ShaderMaterial({
     depthTest: false,
@@ -324,7 +324,7 @@ function canopy() {
     resize(w, h, px) {
       flies.material.uniforms.scale.value = halo.material.uniforms.scale.value = (h * px) / 425;
       // keep the horizon in the open space above the gauges, whatever the window's height
-      const horizon = clamp(190 / h, 0.12, 0.45), half = Math.tan((camera.fov * Math.PI) / 360) * 30;
+      const horizon = 0.297, half = Math.tan((camera.fov * Math.PI) / 360) * 30;
       this.drop = -(1 - 2 * horizon) * half * 0.92;
     },
   };
@@ -435,7 +435,7 @@ export function createStage(canvas) {
   const gl = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "low-power" });
   gl.setClearColor(0, 0);
   const state = { gpus: [], pointer: { x: 0, y: 0, active: false } };
-  let now = null, raf = 0, last = 0, t = 0, lively = 0, awake = performance.now(), seen = true, calm = false;
+  let now = null, raf = 0, last = 0, t = 0, lively = 0, awake = performance.now(), seen = true, calm = false, steady = false, parked = false;
   let detail = 1, slow = 0;  // detail drops on a machine that cannot keep up
   const REST_MS = 90_000, MAX_PIXELS = 1_800_000;  // enough for a sharp picture without filling video memory
   const quit = new AbortController(), on = { passive: true, signal: quit.signal };
@@ -462,10 +462,11 @@ export function createStage(canvas) {
     raf = 0;
     if (calm) return picture();
     const busy = state.gpus.some((g) => g.busy);
-    if (!now || !seen || document.hidden || (!busy && ms - awake > REST_MS)) { last = 0; return; }
+    if (!now || !seen || parked || document.hidden || (!steady && !busy && ms - awake > REST_MS)) { last = 0; return; }
     raf = requestAnimationFrame(frame);
-    // 60 frames a second while something moves on the page, 30 otherwise
-    if (last && ms - last < (ms < lively ? 14 : 31)) return;
+    // 60 frames a second while something moves on the page, 30 otherwise; the monitor stays on
+    // screen for hours, so it makes do with 30 and 20
+    if (last && ms - last < (ms < lively ? (steady ? 31 : 14) : steady ? 48 : 31)) return;
     if (last) {
       slow = ms - last > 70 ? slow + 1 : Math.max(0, slow - 1);
       if (slow > 25 && detail > 0.45) { detail *= 0.7; slow = 0; size(); }
@@ -512,6 +513,8 @@ export function createStage(canvas) {
     },
     event(type, n) { if (!calm) { now?.event?.(type, n); wake(2500); } },
     still(on) { calm = on; wake(); },
+    steady(on) { steady = on; wake(); },  // the monitor: never rests, at a lower frame rate
+    park(on) { parked = on; if (!on) wake(); },
     end() {
       quit.abort();
       sizes.disconnect();

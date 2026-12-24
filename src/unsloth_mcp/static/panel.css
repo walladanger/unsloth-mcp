@@ -351,3 +351,43 @@ main.tabbed{display:flex;flex-wrap:wrap}
 [data-fx=full]::view-transition-old(root){animation:none}
 [data-fx=full]::view-transition-new(root){animation:style-open .75s cubic-bezier(.65,0,.2,1) both;mix-blend-mode:normal}
 @keyframes style-open{from{clip-path:circle(0 at var(--from-x) var(--from-y))}to{clip-path:circle(150vmax at var(--from-x) var(--from-y))}}
+
+/* ---- The monitor (monitor.js): the Memory card, expanded or in a window of its own ---- */
+#memory{position:relative}
+.mon-tools{position:absolute;z-index:2;top:8px;right:8px;display:flex;gap:2px}
+button.mon-btn{min-height:32px;min-width:32px;padding:4px 6px;line-height:1;background:transparent;box-shadow:none;border-color:transparent;color:inherit;opacity:.7}
+button.mon-btn:is(:hover,:focus-visible,[aria-pressed=true]){opacity:1;background:color-mix(in srgb,currentColor 14%,transparent)}
+.mon-grip{display:none}
+.has-scene #memory.bridge .mon-grip{display:block;position:absolute;z-index:2;left:50%;bottom:-7px;width:120px;height:18px;margin-left:-60px;cursor:ns-resize;touch-action:none}
+.mon-grip::before{content:"";position:absolute;inset:7px 30px;border-radius:2px;background:currentColor;opacity:.4}
+.mon-grip:is(:hover,:focus-visible)::before{opacity:.95}
+.mon{position:fixed;inset:0;z-index:15;isolation:isolate;overflow:auto;background:var(--bg);color:var(--ink);padding:18px max(18px,2vw)}
+.mon{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,currentColor 35%,transparent) transparent}
+.mon .mon-grip{display:none!important}
+.mon #memory{margin:0}
+.mon #memory .val{white-space:nowrap}
+.mon #memory #mem .facts{display:none}
+[data-fx=full] .mon .meter{transition:--pct .9s cubic-bezier(.2,.8,.2,1)}
+[data-fx=full] .mon .prog i{transition-duration:.9s}
+.mon-stats{font-size:13px;font-variant-numeric:tabular-nums;opacity:.85;min-height:1.5em;margin-top:2px}
+.meter.unknown{opacity:.55}
+.mon-note{margin:0}
+.mon-note:not(:empty){position:relative;z-index:2;margin:0 0 10px;padding:8px 12px;border-radius:var(--r-sm);background:var(--warn-bg);color:var(--warn);font-size:14px;font-weight:600}
+.mon.stale #mem{opacity:.45}
+.mon-more{display:none}
+.mon.charts .mon-more{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px;margin-top:16px}
+.mon-more figure{margin:0;padding:12px 14px;background:color-mix(in srgb,var(--panel) 90%,transparent);border:1px solid var(--line);border-radius:min(var(--r),14px)}
+.mon-more figcaption{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 10px;font-size:13px;margin-bottom:8px}
+.mon-more figcaption span{color:var(--mute);font-variant-numeric:tabular-nums}
+.mon-more canvas{display:block;width:100%;height:var(--chart,84px)}
+/* the window without a frame: a quiet bar that comes forward under the pointer */
+.mon.solo{padding:44px 16px 14px}
+.mon-bar{position:fixed;z-index:5;inset:0 0 auto;height:38px;display:flex;align-items:center;gap:2px;padding:0 6px 0 0;color:var(--ink)}
+.mon-drag{flex:1;align-self:stretch;display:flex;align-items:center;padding-left:18px;font:600 14px var(--head);cursor:default;user-select:none;-webkit-user-select:none}
+button.mon-fx{padding:4px 10px;font-size:13px}
+.mon-edge{position:fixed;z-index:6;touch-action:none}
+.mon-edge:is(.n,.s){left:12px;right:12px;height:6px;cursor:ns-resize}
+.mon-edge:is(.e,.w){top:12px;bottom:12px;width:6px;cursor:ew-resize}
+.mon-edge:is(.ne,.nw,.se,.sw){width:10px;height:10px}
+.mon-edge:is(.ne,.sw){cursor:nesw-resize}.mon-edge:is(.nw,.se){cursor:nwse-resize}
+.mon-edge:is(.n,.ne,.nw){top:0}.mon-edge:is(.s,.se,.sw){bottom:0}.mon-edge:is(.e,.ne,.se){right:0}.mon-edge:is(.w,.nw,.sw){left:0}

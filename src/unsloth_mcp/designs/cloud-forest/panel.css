@@ -30,9 +30,9 @@ button{border-radius:99px;padding-inline:16px}
 #memory .facts .tag{background:var(--panel);color:var(--ink);padding:5px 12px;border-radius:99px}
 
 /* with the 3D forest on, the drawn treelines step aside */
-#scene{position:fixed;height:640px;-webkit-mask:linear-gradient(#000 70%,transparent);mask:linear-gradient(#000 70%,transparent)}
+#scene{position:fixed;height:calc(640px + var(--extra,0px));-webkit-mask:linear-gradient(#000 70%,transparent);mask:linear-gradient(#000 70%,transparent)}
 .has-scene::before,.has-scene body::before,.has-scene body::after{content:none}
-.has-scene #memory{padding-top:220px}
+.has-scene #memory{padding-top:calc(220px + var(--extra,0px))}
 .has-scene #memory .meter{background:color-mix(in srgb,var(--panel) 80%,transparent);backdrop-filter:blur(10px)}
 /* water in the rain gauges keeps moving */
 [data-fx=full] #memory .meter::before{animation:water 7s linear infinite}
@@ -54,4 +54,8 @@ button{border-radius:99px;padding-inline:16px}
 @keyframes breathe{0%,100%{transform:scale(.5);opacity:.4}50%{transform:none;opacity:1}}
 .now-ready{animation:bloom 1s linear(0,.8 25%,1.1 40%,1.03 58%,.99 75%,1)}
 @keyframes bloom{from{transform:scale(.9);box-shadow:0 0 0 0 var(--acc)}to{transform:none;box-shadow:0 0 0 26px transparent}}
-@media(max-width:900px){.has-scene #memory{padding-top:120px}.tab-set{border-radius:18px}}
+@media(max-width:900px){.has-scene #memory{padding-top:calc(120px + var(--extra,0px))}.tab-set{border-radius:18px}}
+/* monitor */
+#memory .mon-stats{opacity:.85}
+.mon #memory .meter::after{font-size:46px}
+#memory .meter.unknown::after{content:"?"}

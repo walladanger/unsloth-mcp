@@ -2,7 +2,10 @@
 (() => {
   const root = document.documentElement;
   try {
-    const saved = localStorage.getItem("unsloth-panel-style");
+    // the monitor's own window is told its style in the address
+    const asked = new URLSearchParams(location.search);
+    const saved = asked.get("style") || localStorage.getItem("unsloth-panel-style");
+    if (asked.get("fx")) root.dataset.fxAsked = asked.get("fx");
     if (saved && /^[a-z0-9-]+$/.test(saved)) root.dataset.style = saved;
   } catch (e) {}
   const base = root.dataset.style.replace(/-(light|dark)$/, "");

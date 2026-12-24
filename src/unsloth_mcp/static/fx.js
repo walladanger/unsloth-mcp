@@ -12,14 +12,23 @@
   const LEVELS = [["full", "Full", "3D scene and motion. The scene pauses when the panel is hidden or idle."],
                   ["calm", "Calm", "The scene is a still picture that changes with GPU memory. No motion."],
                   ["off", "Off", "No 3D and no motion, so the panel uses no extra GPU memory."]];
+  const solo = root.dataset.page === "monitor";  // the monitor's own window: no tabs, no drawer
   function level() {
-    const saved = store("unsloth-panel-fx");
+    const saved = root.dataset.fxAsked || store("unsloth-panel-fx");
     if (LEVELS.some(([id]) => id === saved)) return saved;
     return matchMedia("(prefers-reduced-motion:reduce)").matches ? "calm" : "full";
   }
   const full = () => root.dataset.fx === "full";
   root.dataset.fx = level();
+  function setLevel(id) {
+    delete root.dataset.fxAsked;
+    store("unsloth-panel-fx", id);
+    root.dataset.fx = id;
+    drawLevels();
+    scene();
+  }
   function drawLevels() {
+    if (solo) return;
     get("fxModes").replaceChildren(...LEVELS.map(([id, label]) => {
       const b = document.createElement("button");
       b.type = "button";
@@ -27,11 +36,8 @@
       b.setAttribute("role", "radio");
       b.setAttribute("aria-checked", String(root.dataset.fx === id));
       b.onclick = () => {
-        store("unsloth-panel-fx", id);
-        root.dataset.fx = id;
-        drawLevels();
+        setLevel(id);
         get("fxModes").querySelector("[aria-checked=true]").focus();
-        scene();
       };
       return b;
     }));
@@ -111,22 +117,24 @@
   function tabs() {
     tabbed = wants("--tabs") === "on";
     main.classList.toggle("tabbed", tabbed);
+    if (solo) return;
     if (tabbed) (get("memory").classList.contains("bridge") ? get("memory").after(nav) : main.prepend(nav));
     else nav.remove();
     sort();
   }
 
   // ---- The scene: drawn on one canvas inside the Memory card; each style places it ----
-  let stage = null, canvas = null, turn = 0, gpus = [];
+  let stage = null, canvas = null, turn = 0, gpus = [], steady = solo;
   function drop() {
     stage?.end();
     canvas?.remove();
     stage = canvas = null;
     root.classList.remove("has-scene");
+    document.dispatchEvent(new Event("scenechange"));
   }
   async function scene() {
     const mine = ++turn, name = wants("--scene");
-    get("fxRow").hidden = !name && !tabbed;
+    if (!solo) get("fxRow").hidden = !name && !tabbed;
     if (!name || root.dataset.fx === "off") return drop();
     try {
       const { createStage } = await import("./scenes.js");
@@ -140,8 +148,10 @@
       }
       root.classList.add("has-scene");
       stage.still(!full());
+      stage.steady(steady);
       stage.show(name);
       stage.gpus(gpus);
+      document.dispatchEvent(new Event("scenechange"));
     } catch (e) {
       drop();  // no WebGL: the style's plain background stays
       console.info("Panel scene not available:", e.message);
@@ -153,11 +163,11 @@
   function status(st, colours) {
     const live = st.instances.filter((i) => i.state !== "stopped");
     const loading = live.filter((i) => i.state === "starting");
-    gpus = (st.gpus || []).map((g) => ({
+    if (!window.monitor?.on) gpus = (st.gpus || []).map((g) => ({
       pct: Math.min(1, g.used_mib / g.total_mib), colour: colours[String(g.index)] || wants("--mute") || "#888888",
       busy: loading.some((i) => !i.gpu_indices?.length || i.gpu_indices.map(String).includes(String(g.index))),
     }));
-    stage?.gpus(gpus);
+    if (!window.monitor?.on) stage?.gpus(gpus);
     const after = new Map(live.map((i) => [i.instance, i.state]));
     if (before) {
       for (const [name, state] of after) {
@@ -192,7 +202,15 @@
   document.addEventListener("stylechange", restyle);
   matchMedia("(prefers-color-scheme:dark)").addEventListener("change", () => scene());
   matchMedia("(prefers-reduced-motion:reduce)").addEventListener("change", () => { root.dataset.fx = level(); drawLevels(); scene(); });
-  window.panelFx = { status, reveal };
+  // the monitor sends every gauge it shows, so each one has its place in the scene
+  function gauges(list) {
+    const was = gpus.some((g) => g.busy), is = list.some((g) => g.busy);
+    gpus = list;
+    stage?.gpus(gpus);
+    if (solo && was !== is) stage?.event(is ? "load" : "ready");
+  }
+  window.panelFx = { status, reveal, gauges, setLevel, levels: LEVELS.map(([id, label]) => [id, label]),
+                     steady: (on) => { steady = on; stage?.steady(on); }, park: (on) => stage?.park(on) };
   restyle();
   fromHash();
 })();
