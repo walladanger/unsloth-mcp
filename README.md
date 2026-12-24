@@ -198,6 +198,11 @@ shared system memory. Treat that preset as not fitting.
 
 ## Install (Windows)
 
+**With self-update (recommended):** `scripts\install.ps1` installs unsloth-mcp, starts it with
+Windows, and adds an Updates card to the control panel. It updates from a GitHub branch you choose,
+when you click or automatically, and goes back to the previous version if a new one doesn't work.
+See [docs/updates.md](docs/updates.md). To set up a copy by hand instead:
+
 You need Python 3.11 or newer and Unsloth (Studio or Desktop) installed, so that
 `unsloth run` works in a terminal.
 

@@ -187,6 +187,14 @@ class EngineSupervisor:
     def active(self) -> bool:
         return self._proc is not None
 
+    def reload_body(self) -> dict | None:
+        """The /api/load request that would load this model again, or None if it isn't running."""
+        if self._opts is None or self._proc is None or self._proc.poll() is not None:
+            return None
+        body = asdict(self._opts)
+        body.pop("flash_attn")  # comes from config.toml
+        return {**body, "instance": self.name, "preset": ""}  # the values already include it
+
     # ---- helpers -------------------------------------------------------------------
     @property
     def api_key(self) -> str:

@@ -24,6 +24,7 @@ from typing import Any
 import httpx
 import psutil
 from . import diagnostics as diag
+from . import updates
 
 COMPONENT = "tray"
 
@@ -276,6 +277,14 @@ class TrayController:
     def open_panel(self) -> None:
         webbrowser.open(f"{self.base}/")
 
+    def go_back(self) -> None:
+        """Ask the launcher for the previous version. Also works when the panel doesn't."""
+        previous = updates.status().get("previous")
+        if previous and _confirm(f"Go back to version {previous['version']} "
+                                 f"({previous['commit'][:7]})? Loaded models unload first and "
+                                 "load again afterwards."):
+            updates.request("back")
+
     def open_popup(self) -> None:
         """The status popup (one row per GPU, with its light); a second click closes it."""
         if self._popup is not None and self._popup.poll() is None:
@@ -376,6 +385,32 @@ def _paste(img, light, x: int, y: int) -> None:
     img.alpha_composite(light.crop((left, top, right, bottom)), (x + left, y + top))
 
 
+def _confirm(text: str) -> bool:
+    if sys.platform != "win32":
+        return True
+    import ctypes
+    return ctypes.windll.user32.MessageBoxW(None, text, "unsloth-mcp", 0x04 | 0x20) == 6
+
+
+def _update_items(pystray, ctl: TrayController) -> list:
+    """Version, update and go back. The panel's Updates card shows the details."""
+    def label(_item) -> str:
+        st = updates.status()
+        if st.get("activity"):
+            return f"{st['activity']['step']}..."
+        if st.get("available") and not st.get("skipped"):
+            return "Update available..."
+        return f"Updates (version {st['version']})..."
+
+    return [
+        pystray.MenuItem(label, lambda: webbrowser.open(f"{ctl.base}/#updates")),
+        pystray.MenuItem("Go back to the previous version", lambda: threading.Thread(
+            target=_safe, args=(ctl.go_back,), daemon=True).start(),
+            visible=lambda _item: bool(updates.status().get("previous"))),
+        pystray.Menu.SEPARATOR,
+    ]
+
+
 def build_menu(pystray, ctl: TrayController):
     items = [
         pystray.MenuItem("GPU status", lambda: _safe(ctl.open_popup), default=True),  # left-click
@@ -396,6 +431,7 @@ def build_menu(pystray, ctl: TrayController):
     items += [
         pystray.MenuItem("Unload all models", lambda: _safe(ctl.unload)),
         pystray.Menu.SEPARATOR,
+        *(_update_items(pystray, ctl) if updates.app_home() else []),
         pystray.MenuItem("Diagnostics", lambda: webbrowser.open(f"{ctl.base}/#diagnostics")),
         pystray.MenuItem("Diagnostic log folder", lambda: webbrowser.open(diag.ROOT.as_uri())),
         pystray.MenuItem("Open server log", lambda: ctl.open_log()),
@@ -442,6 +478,12 @@ def run_tray(ctl: TrayController, poll_s: float = 3.0) -> None:
                 last = shown["segs"] = segs
             if st and isinstance(st.get("pulse"), bool):
                 shown["pulse"] = st["pulse"]  # switched in the panel
+            for title, msg in updates.news():
+                try:
+                    icon.notify(msg[:250], title)
+                except Exception as exc:  # noqa: BLE001
+                    _report(f"toast failed: {exc}")
+            icon.update_menu()  # the update entries change with the launcher's state
             icon.title = summary(st)[:127]  # Windows tooltips are limited to 128 chars
             stop.wait(poll_s)
 
@@ -450,11 +492,36 @@ def run_tray(ctl: TrayController, poll_s: float = 3.0) -> None:
         diag.event("tray.visible")
         threading.Thread(target=poll, daemon=True).start()
         threading.Thread(target=pulse, daemon=True).start()
+        threading.Thread(target=watch_launcher, args=(ctl, stop, ic.stop), daemon=True).start()
 
     try:
         icon.run(setup=setup)
     finally:
         stop.set()
+        ctl.stop_server()
+
+
+def watch_launcher(ctl: TrayController, stop: threading.Event, quit_app) -> None:
+    """Tell the launcher the tray is up, and quit when it wants to switch versions."""
+    while not stop.is_set():
+        try:
+            updates.heartbeat(ctl.base)
+        except OSError as exc:
+            _report(f"heartbeat failed: {exc}")
+        if updates.stop_requested():
+            quit_app()
+            return
+        stop.wait(1)
+
+
+def run_headless(ctl: TrayController) -> None:
+    """The tray's job without an icon, for PCs with no desktop and for the update check."""
+    stop = threading.Event()
+    try:
+        watch_launcher(ctl, stop, stop.set)
+    except KeyboardInterrupt:
+        pass
+    finally:
         ctl.stop_server()
 
 
@@ -481,11 +548,13 @@ def _main(argv: list[str] | None = None) -> int:
     ap.add_argument("--config", help="Path to config.toml (default ~/.unsloth-mcp/config.toml)")
     ap.add_argument("--load", action="store_true",
                     help="Load the default model as soon as the server is up")
+    ap.add_argument("--headless", action="store_true", help="Run without a tray icon")
     args = ap.parse_args(argv)
     try:
         diag.event("tray.ui.import")
-        import PIL  # noqa: F401
-        import pystray  # noqa: F401
+        if not args.headless:
+            import PIL  # noqa: F401
+            import pystray  # noqa: F401
     except Exception:  # noqa: BLE001  ImportError, or no display on Linux
         diag.event("tray.ui.unavailable")
         _report('the tray needs extra packages: pip install ".[tray]"')
@@ -502,7 +571,7 @@ def _main(argv: list[str] | None = None) -> int:
         return 1
     if args.load:
         _safe(ctl.load)
-    run_tray(ctl)
+    (run_headless if args.headless else run_tray)(ctl)
     return 0
 
 

@@ -272,3 +272,8 @@ table.grid .nowrap{white-space:nowrap}
 .card{scroll-margin-top:84px}
 /* GPU picks in Load models: smaller ticks and dots than the status lights */
 #tripleRows .pg-card .dot,#gpuPick .gpu-tick .dot{width:10px;height:10px}
+
+#updates .row2{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}
+#updates p{overflow-wrap:anywhere}
+#updates .note:not(.warn){background:var(--ok-bg);color:var(--ok);font-size:12px;font-weight:600;padding:6px 10px;border-radius:6px}
+#updates details button{margin-top:4px}
