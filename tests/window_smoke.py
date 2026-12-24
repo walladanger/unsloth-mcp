@@ -30,7 +30,7 @@ def serve():
             return lambda fn: routes.append(Route(path, fn, methods=methods)) or fn
 
     panel.add_panel_routes(Mcp(), types.SimpleNamespace(cfg=Config(), mgr=types.SimpleNamespace(all=list)))
-    server = uvicorn.Server(uvicorn.Config(Starlette(routes=routes), host="127.0.0.1", port=PORT, log_level="warning"))
+    server = uvicorn.Server(uvicorn.Config(Starlette(routes=routes), host="127.0.0.1", port=PORT, log_level="critical"))
     threading.Thread(target=server.run, daemon=True).start()
     while not server.started:
         time.sleep(0.05)
@@ -84,8 +84,10 @@ def drive(win, out):
             checks["and brings it back"] = not dll.IsIconic(hwnd)
         checks["size is remembered"] = app_window.SIZE.load() == {"width": 900, "height": 700}
         Path(out).write_text(json.dumps({"checks": checks, "seen": seen}))
-        press("Close", 5)
-        os._exit(3)  # still open
+        press("Close", 0)
+        if not win.events.closed.wait(15):
+            os._exit(3)  # still open
+        # the program now has to end by itself
     except BaseException as exc:  # noqa: BLE001  the test shows it
         checks["ran to the end"] = False
         Path(out).write_text(json.dumps({"checks": checks, "seen": seen, "error": repr(exc)}))
