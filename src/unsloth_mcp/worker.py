@@ -150,8 +150,14 @@ def run_test(cmd: list[str], cwd: Path, timeout: float) -> tuple[bool, str]:
     # The clone's own code first: after `pip install -e`, Python would otherwise import the
     # caller's real folder and the tests would pass or fail on code the model never touched.
     paths = [str(p) for p in (cwd / "src", cwd) if p.is_dir()]
+    # PYTHONDONTWRITEBYTECODE keeps the retry rounds honest: CPython validates
+    # __pycache__ against (source mtime in whole seconds, size), so an edit that
+    # changes the same number of bytes within the same second as the previous
+    # round's test run would otherwise let the OLD bytecode pass for the new
+    # source — tests would then run code the model never produced.
     env = {**os.environ, "PYTHONPATH": os.pathsep.join(
-        [*paths, *filter(None, [os.environ.get("PYTHONPATH")])])}
+        [*paths, *filter(None, [os.environ.get("PYTHONPATH")])]),
+        "PYTHONDONTWRITEBYTECODE": "1"}
     try:
         p = subprocess.run(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT, timeout=timeout)

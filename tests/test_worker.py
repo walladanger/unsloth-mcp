@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from unsloth_mcp import worker
-from unsloth_mcp.worker import EditError, apply_edits, clean_path, delegate, delegate_main
+from unsloth_mcp.worker import EditError, apply_edits, clean_path, delegate, delegate_main, run_test
 
 
 def block(path, old, new):
@@ -56,6 +56,31 @@ def test_passes_and_leaves_the_repo_alone(repo):
     assert "assert add(2, 3)" in sent[0]["messages"][1]["content"]
     subprocess.run(["git", "apply", "-"], cwd=repo, input=patch.encode(), check=True)
     assert "a + b" in (repo / "calc.py").read_text()
+
+
+def test_run_test_never_reuses_stale_bytecode(repo):
+    # CPython validates __pycache__ against (source mtime in whole seconds, size):
+    # a same-size edit made within the same second as the previous run would
+    # otherwise execute the OLD bytecode. The worker's retry rounds depend on
+    # run_test never poisoning the clone with __pycache__.
+    import os
+    import struct
+    (repo / "calc.py").write_text("V = 1\n", encoding="utf-8")
+    (repo / "value_check.py").write_text(
+        "import calc\nassert calc.V == 2, f'stale bytecode: V={calc.V}'\n", encoding="utf-8")
+    ok, out = run_test([sys.executable, "value_check.py"], repo, 60)
+    assert not ok and "stale bytecode" in out
+    (repo / "calc.py").write_text("V = 2\n", encoding="utf-8")  # same size as "V = 1\n"
+    caches = sorted((repo / "__pycache__").glob("calc.*.pyc")) if (repo / "__pycache__").is_dir() else []
+    if caches:
+        # With the guard in place run_test writes no bytecode, so this branch
+        # should never run. If it does, the guard regressed: poison the cache's
+        # recorded source mtime so the stale-bytecode failure is deterministic
+        # instead of a same-second race.
+        mtime, _size = struct.unpack("<II", caches[0].read_bytes()[8:16])
+        os.utime(repo / "calc.py", (mtime, mtime))
+    ok, out = run_test([sys.executable, "value_check.py"], repo, 60)
+    assert ok, out
 
 
 def test_failure_goes_back_to_the_model(repo):
