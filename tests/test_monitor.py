@@ -8,7 +8,7 @@ import pytest
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
-from unsloth_mcp import monitor_window, panel, supervisor, telemetry
+from unsloth_mcp import monitor_window, panel, supervisor, telemetry, window
 
 GOOD = "0, NVIDIA GeForce RTX 3090, 40, 1024, 24576, 55, 120.50, 350.00, 1700\n"
 
@@ -111,6 +111,7 @@ def test_only_the_frameless_window_may_build_functions(client):
     assert "unsafe-eval" not in client.get("/monitor").headers["content-security-policy"]
     assert "unsafe-eval" not in client.get("/").headers["content-security-policy"]
     assert "unsafe-eval" in client.get("/monitor?window=1").headers["content-security-policy"]
+    assert "unsafe-eval" in client.get("/?window=1").headers["content-security-policy"]
 
 
 def test_window_opens_once_with_checked_values(client, monkeypatch):
@@ -120,7 +121,7 @@ def test_window_opens_once_with_checked_values(client, monkeypatch):
         def poll(self):
             return None
 
-    monkeypatch.setattr(panel.MonitorWindow, "available", staticmethod(lambda: True))
+    monkeypatch.setattr(window, "available", (lambda: True))
     monkeypatch.setattr(panel.subprocess, "Popen", lambda args, **_kw: started.append(args) or Proc())
     body = {"style": "--evil", "fx": "nope", "background": "red;x"}
     assert client.post("/api/monitor/window", json=body).json() == {"native": True, "state": "opened"}
@@ -129,16 +130,17 @@ def test_window_opens_once_with_checked_values(client, monkeypatch):
 
 
 def test_window_needs_this_pc_and_this_page(client, monkeypatch):
-    monkeypatch.setattr(panel.MonitorWindow, "available", staticmethod(lambda: False))
+    monkeypatch.setattr(window, "available", (lambda: False))
     assert client.post("/api/monitor/window", json={}).json() == {"native": False}
     cross = client.post("/api/monitor/window", json={}, headers={"Origin": "http://evil.example", "Sec-Fetch-Site": "cross-site"})
     assert cross.status_code == 403
 
 
 def test_window_size_is_remembered_within_limits(monkeypatch, tmp_path):
-    monkeypatch.setattr(monitor_window, "_saved", lambda: tmp_path / "x" / "size.json")
-    assert monitor_window.load_size() == monitor_window.DEFAULT
-    monitor_window.save_size(800, 5)
-    assert monitor_window.load_size() == {"width": 800, "height": monitor_window.MIN_H}
-    (tmp_path / "x" / "size.json").write_text("[1]")
-    assert monitor_window.load_size() == monitor_window.DEFAULT
+    monkeypatch.setattr(window.Size, "path", lambda self: tmp_path / "x" / self.file)
+    size = monitor_window.SIZE
+    assert size.load() == {"width": 980, "height": 640}
+    size.save(800, 5)
+    assert size.load() == {"width": 800, "height": size.min_h}
+    (tmp_path / "x" / size.file).write_text("[1]")
+    assert size.load() == {"width": 980, "height": 640}

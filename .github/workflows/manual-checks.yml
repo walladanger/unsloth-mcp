@@ -40,11 +40,16 @@ jobs:
         run: |
           python -m pip install "pip>=26.2" "setuptools>=84.1.0"
           python -m pip install ".[test]" "pip-audit==2.10.1"
-      - name: Run the fake-engine and unit tests
-        run: python -m pytest -q
-      - name: Check for known dependency vulnerabilities
+      - name: Check for known vulnerabilities in the server's dependencies
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: python -m pip_audit --local
+      # After the audit, which covers the server and not the optional tray and app packages.
+      - name: Install the app window, tested in WebView2
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.install.outcome == 'success' }}
+        run: python -m pip install ".[app]"
+      - name: Run the fake-engine and unit tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: python -m pytest -q
 
   complexity:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository

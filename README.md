@@ -198,6 +198,23 @@ VRAM and 2 GB of RAM of headroom) and saves a JSON report in `~/.unsloth-mcp/`.
 If a preset loads but its speed is far below the others, Windows may have spilled VRAM into
 shared system memory. Treat that preset as not fitting.
 
+### The app
+
+The control panel can run as a Windows app, in a window of its own without a frame:
+
+```powershell
+.venv\Scripts\pip install ".[app]"
+.\scripts\install-app.ps1            # adds it to the Start menu; -Desktop adds a desktop icon, -Remove undoes both
+```
+
+Open **Unsloth control** from the Start menu, or **Open control panel** in the tray menu. It is the same
+panel as in the browser, with the same styles. Drag it by its header, pull any edge, double-click the header
+to maximise, or press F11 for full screen. It remembers its size and the style you pick in it.
+
+If the server is not running, the app starts the tray, which starts the server. Closing the window leaves
+both running, so loaded models stay loaded; use **Quit** in the tray to stop them. **Open in browser** in the
+tray menu still opens the browser.
+
 ### The monitor
 
 The Memory card shows every GPU, and its two buttons open the monitor: load, memory, temperature and
@@ -208,11 +225,8 @@ power for each GPU, plus CPU and RAM, in the style you picked.
   minimise, full screen (or double-click the top) and close. It shrinks to fit when small.
 - In styles with a 3D scene, drag the card's bottom edge to change its height. Double-click resets it.
 
-The frameless window needs one more install. Without it, the button opens a normal browser window:
-
-```powershell
-.venv\Scripts\pip install ".[tray,monitor]"
-```
+The frameless window needs the same install as [the app](#the-app). Without it, the button opens a normal
+browser window.
 
 It uses the WebView2 that comes with Windows 11, draws 20 frames a second, and stops while minimised. Set
 **Effects** to Calm or Off to use less. GPU readings are taken in the server, once a second at most

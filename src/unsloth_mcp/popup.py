@@ -11,12 +11,12 @@ from __future__ import annotations
 
 import argparse
 import threading
-import webbrowser
 from typing import Any
 
 import httpx
 
 from . import styles
+from .app_window import open_panel
 from .tray import DIM, FALLBACK_LIT, _hex, dim
 
 PALETTES = {  # from the panel styles: Unsloth dark, and SmolAgent graphite
@@ -85,11 +85,11 @@ def _mix(a: str, b: str, t: float) -> str:
 
 
 class Popup:  # pragma: no cover - needs a display
-    def __init__(self, base: str, style: str, poll_ms: int = 2000):
+    def __init__(self, base: str, style: str, poll_ms: int = 2000, config: str | None = None):
         import tkinter as tk
 
         self.tk = tk
-        self.base = base.rstrip("/")
+        self.base, self.config = base.rstrip("/"), config
         self.p = styles.palette(style) or PALETTES["unsloth" if style.startswith("unsloth") else "smolagent"]
         self.poll_ms = poll_ms
         self.root = root = tk.Tk()
@@ -247,7 +247,7 @@ class Popup:  # pragma: no cover - needs a display
         self._post("/api/unload", {})
 
     def _panel(self) -> None:
-        webbrowser.open(f"{self.base}/")
+        open_panel(self.base, self.config)
         self.root.destroy()
 
     def run(self) -> None:
@@ -258,8 +258,9 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - needs a di
     ap = argparse.ArgumentParser(prog="unsloth-mcp-popup")
     ap.add_argument("--base", default="http://127.0.0.1:8765")
     ap.add_argument("--style", default="smolagent")
+    ap.add_argument("--config")
     args = ap.parse_args(argv)
-    Popup(args.base, args.style).run()
+    Popup(args.base, args.style, config=args.config).run()
     return 0
 
 

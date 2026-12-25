@@ -193,63 +193,124 @@ function armillary() {
   };
 }
 
-// ---- Thermal: heat rising off the cards; the pointer is warm too ----------------------
-function heat() {
+// ---- Thermal: every gauge is a ball of fire in free fall ------------------------------
+// With no gravity nothing rises: the flames push outward from the middle on every side. A gauge at
+// 0% is a small violet ember; as it fills, the ball grows, heats up through the thermal colours and
+// its surface churns harder. The style leaves room for it with padding on the meter (--ball).
+function heat(canvas) {
   const MAX = 8, scene = new T.Scene(), camera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  const spots = Array.from({ length: MAX }, () => new T.Vector3());
   const mat = new T.ShaderMaterial({
     depthTest: false,
-    uniforms: { t: { value: 0 }, spots: { value: spots }, mouse: { value: new T.Vector3() }, aspect: { value: 1 },
-                kick: { value: 0 }, sweep: { value: -1 }, tall: { value: 1000 } },
+    uniforms: { t: { value: 0 }, view: { value: new T.Vector2(1, 1) }, count: { value: 0 }, sweep: { value: -1 }, mouse: { value: new T.Vector3() },
+                ball: { value: new Float32Array(MAX * 4) },    // middle x and y, room (the radius at 100%), radius now; CSS pixels
+                fire: { value: new Float32Array(MAX * 4) } },  // level 0..1, how far the churning has got, flare, breathing
     vertexShader: "varying vec2 uvv; void main(){ uvv = uv; gl_Position = vec4(position.xy, 0., 1.); }",
-    fragmentShader: `precision highp float; varying vec2 uvv; uniform float t, aspect, kick, sweep, tall; uniform vec3 spots[${MAX}], mouse;
-      float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-      float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
-        return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
-      float fbm(vec2 p){ float a = .5, s = 0.; for (int i = 0; i < 5; i++){ s += a * noise(p); p = p * 2.03 + 17.; a *= .5; } return s; }
+    fragmentShader: `precision highp float; varying vec2 uvv; uniform float t, sweep; uniform int count;
+      const float REACH = 1.55; uniform vec2 view; uniform vec3 mouse;
+      uniform vec4 ball[${MAX}], fire[${MAX}];
+      float hash(vec3 p){ p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+      float noise(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
+        return mix(mix(mix(hash(i), hash(i+vec3(1,0,0)), f.x), mix(hash(i+vec3(0,1,0)), hash(i+vec3(1,1,0)), f.x), f.y),
+                   mix(mix(hash(i+vec3(0,0,1)), hash(i+vec3(1,0,1)), f.x), mix(hash(i+vec3(0,1,1)), hash(i+vec3(1,1,1)), f.x), f.y), f.z); }
+      float fbm(vec3 p){ return .55 * noise(p) + .29 * noise(p * 2.03 + 7.) + .16 * noise(p * 4.1 + 19.); }
       vec3 ramp(float x){ x = clamp(x, 0., 1.);
-        vec3 c = mix(vec3(.035,.01,.085), vec3(.16,.05,.36), smoothstep(0., .2, x));
-        c = mix(c, vec3(.48,.07,.56), smoothstep(.16, .38, x)); c = mix(c, vec3(.82,.13,.46), smoothstep(.34, .54, x));
-        c = mix(c, vec3(.98,.36,.2), smoothstep(.5, .7, x)); c = mix(c, vec3(1.,.68,.14), smoothstep(.68, .86, x));
-        return mix(c, vec3(1.,.96,.76), smoothstep(.85, 1., x)); }
+        vec3 c = mix(vec3(.03,.01,.08), vec3(.2,.07,.5), smoothstep(0., .2, x));
+        c = mix(c, vec3(.5,.08,.62), smoothstep(.16, .36, x)); c = mix(c, vec3(.86,.13,.46), smoothstep(.34, .52, x));
+        c = mix(c, vec3(1.,.36,.17), smoothstep(.5, .68, x)); c = mix(c, vec3(1.,.7,.15), smoothstep(.66, .84, x));
+        return mix(c, vec3(1.,.97,.8), smoothstep(.84, 1., x)); }
+      // Flames that leave the middle in every direction. The pattern slides outward and is swapped for a
+      // fresh one before it stretches: two copies half a turn apart fade in and out of each other.
+      float flames(vec3 p, vec3 n, float go, float seed){
+        float a = fract(go), b = fract(go + .5), mixing = abs(2. * a - 1.);
+        n *= mat3(.36,.48,-.8, -.8,.6,0., .48,.64,.6);
+        vec3 bend = (vec3(noise(p * 1.7 + seed + go * .5), noise(p * 1.7 + seed + 31. - go * .4), noise(p * 1.7 + seed + 57.)) - .5) * 1.5;
+        p = p * mat3(.36,.48,-.8, -.8,.6,0., .48,.64,.6) * 2.7;  // turned, so that the noise's own grid does not show
+        float x = fbm(p + bend - n * a * 1.5 + seed + floor(go) * 5.3), y = fbm(p + bend - n * b * 1.5 + seed + 77. + floor(go + .5) * 5.3);
+        return mix(x, y, mixing); }
+      // light and cover of one ball along the line of sight; the middle is 0 and its radius is 1
+      vec4 plasma(vec2 q, vec4 f, float seed){
+        const int STEPS = 22;
+        float far = REACH * REACH - dot(q, q);
+        if (far <= 0.) return vec4(0.);
+        float level = f.x, peak = mix(.42, 1.14, level) + f.z * .2, rough = mix(.8, 1.12, level) + f.z * .4;
+        float side = sqrt(far), stride = 2. * side / float(STEPS);
+        // spreads the steps so that they do not show as rings; a fine even pattern, not speckle
+        float z = side - stride * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
+        vec3 sum = vec3(0.); float cover = 0.;
+        for (int i = 0; i < STEPS; i++) {
+          vec3 p = vec3(q, z); float r = length(p); vec3 n = p / max(r, .05);
+          float swell = noise(n * 1.2 + seed + f.y * .4) - .5;  // whole sides of the ball push out and sink back
+          if (r < 1. + swell * .3 + rough * .38) {
+            float tongue = flames(p, n, f.y, seed);
+            float body = 1. + swell * .22 + (tongue - .5) * rough * smoothstep(.1, .75, r) - r;  // the middle stays whole
+            if (body > 0.) {
+              body = min(body / .8, 1.);
+              float hot = peak * mix(.26, 1., pow(body, .7)) * (.42 + 1.12 * tongue);
+              float a = (1. - exp(-body * stride * 5.5)) * (1. - cover);
+              sum += ramp(hot) * (.85 + .5 * hot) * a; cover += a;
+              if (cover > .97) break;
+            }
+          }
+          z -= stride;
+        }
+        return vec4(sum, cover); }
       void main(){
-        // y: 0 at the top of the page, measured in hundreds of pixels, so the heat stays by the gauges
-        vec2 p = vec2(uvv.x * aspect * tall, (1. - uvv.y) * tall) / 260.;
-        vec2 q = vec2(fbm(p * 1.3 + vec2(0., t * .22)), fbm(p * 1.3 + vec2(5.2, t * .27)));
-        vec2 w = p + (q - .5) * vec2(1.5, 1.9);
-        float h = 0.;
-        for (int i = 0; i < ${MAX}; i++) { vec2 d = w - vec2(spots[i].x * aspect * tall / 260., spots[i].y);
-          d.y *= d.y > 0. ? 1.25 : .62; h += spots[i].z * exp(-dot(d, d) * 1.5); }
-        vec2 m = w - vec2(mouse.x * aspect, mouse.y) * tall / 260.; h += mouse.z * .34 * exp(-dot(m, m) * 5.);
-        h += .1 * q.x + kick * .5 * exp(-pow(p.y - 1.6, 2.) * .8);
-        h *= .8 + .45 * fbm(w * 2.6 - vec2(0., t * -.5));
-        h += .5 * exp(-pow((uvv.x - sweep) * 9., 2.)) * exp(-p.y * .25);
-        // thin contour lines, as a thermal survey has
-        float e = abs(fract(h * 11.) - .5) / fwidth(h * 11.);
-        vec3 c = ramp(.8 * (1. - exp(-h * 1.35)));  // never as pale as the white numbers on top
-        c += (1. - smoothstep(0., 1.3, e)) * .07 * smoothstep(.12, .4, h);
-        gl_FragColor = vec4(c, 1.); }`,
+        vec2 px = vec2(uvv.x, 1. - uvv.y) * view;
+        vec3 mistAt = vec3(px / 230., t * .06);
+        float mist = fbm(mistAt + fbm(mistAt * 1.2 + 4.) * 1.3), warmth = 0.;
+        vec3 fires = vec3(0.); float cover = 0.;
+        for (int i = 0; i < ${MAX}; i++) {
+          if (i >= count) break;
+          vec4 b = ball[i], f = fire[i]; if (b.w < 1.) continue;
+          vec2 q = (px - b.xy) / b.w; float d = length(q);
+          // the fog around a ball is lit by it, further the hotter it is
+          warmth += (.3 + .75 * f.x + f.z * .4) * exp(-max(d - .7, 0.) * mix(1.5, 1.05, f.x));
+          if (d < REACH) { vec4 c = plasma(q, f, float(i) * 11.7); fires += c.rgb * (1. - cover); cover += c.a * (1. - cover); }
+        }
+        vec2 m = (px - mouse.xy) / 230.; warmth += mouse.z * .16 * exp(-dot(m, m) * 6.);
+        warmth += .35 * exp(-pow((uvv.x - sweep) * 9., 2.));
+        float h = warmth * (.15 + 1.8 * mist) + .16 * mist;
+        float line = abs(fract(h * 13.) - .5) / max(fwidth(h * 13.), .001);  // contour lines, as a thermal survey has
+        vec3 fog = ramp(.66 * (1. - exp(-h * 1.1))) + (1. - smoothstep(0., 1.3, line)) * .06 * smoothstep(.08, .3, h);
+        gl_FragColor = vec4(fog * (1. - cover) + fires, 1.); }`,
   });
   scene.add(new T.Mesh(new T.PlaneGeometry(2, 2), mat));
-  const u = mat.uniforms;
-  let warm = 0;
+  const u = mat.uniforms, churn = Array.from({ length: MAX }, (_, i) => i * 3.1), flare = new Array(MAX).fill(0);
+  let warm = 0, looked = -1, slots = [], left = 0, top = 0, scale = 1;
+  // where the page has left room for each ball: above the number, or beside it on a narrow screen
+  function look() {
+    const c = canvas.getBoundingClientRect();
+    scale = c.width / canvas.clientWidth || 1;  // the monitor shrinks its page to fit a small window
+    left = c.left;
+    top = c.top;
+    slots = [...(canvas.parentElement?.querySelectorAll(".meter") ?? [])].slice(0, MAX).map((m) => {
+      const r = m.getBoundingClientRect(), css = getComputedStyle(m), over = parseFloat(css.paddingTop), beside = parseFloat(css.paddingLeft);
+      const w = r.width / scale, h = r.height / scale, x = (r.left - left) / scale, y = (r.top - top) / scale;
+      const up = over >= beside, room = up ? Math.min(w, over) : Math.min(beside, h);
+      return { x: up ? x + w / 2 : x + beside / 2, y: up ? y + over / 2 : y + h / 2, room: m.classList.contains("unknown") ? 0 : room * 0.4 };
+    });
+  }
   return {
-    scene, camera, dpr: 0.6,  // soft shapes: a small picture scaled up looks the same
-    event(type) { if (type === "tab") u.sweep.value = -0.15; else u.kick.value = type === "unload" ? 0.35 : 1; },
+    scene, camera, dpr: 0.62,  // soft shapes: a small picture scaled up looks the same
+    event(type) { if (type === "tab") u.sweep.value = -0.15; else flare.fill(type === "unload" ? 0.4 : 1); },
     update(t, dt, s) {
+      if (Math.abs(t - looked) > 0.2) { looked = t; look(); }
       u.t.value = t;
-      u.kick.value = damp(u.kick.value, 0, 1.3, dt);
       if (u.sweep.value > -1) { u.sweep.value += dt * 1.5; if (u.sweep.value > 1.3) u.sweep.value = -1; }
       warm = damp(warm, s.pointer.active ? 1 : 0, 2, dt);
-      u.mouse.value.set((s.pointer.x + 1) / 2, (1 + s.pointer.y) / 2, warm);
-      spots.forEach((v, i) => {
-        const g = s.gpus[i], n = s.gpus.length;
-        const pulse = g && g.busy ? 0.35 * (0.5 + 0.5 * Math.sin(t * 6 + i)) : 0;
-        // the gauges stand side by side, or in a stack on a narrow window
-        v.set(this.narrow ? 0.55 : (i + 0.32) / Math.max(n, 1), this.narrow ? 0.95 + i * 0.56 : 0.72, g ? 0.12 + g.level * 0.95 + pulse : 0);
-      });
+      u.mouse.value.set(((s.pointer.x + 1) / 2 * innerWidth - left) / scale, ((s.pointer.y + 1) / 2 * innerHeight - top) / scale, warm);
+      u.count.value = Math.min(s.gpus.length, slots.length);
+      for (let i = 0; i < u.count.value; i++) {
+        const g = s.gpus[i], at = slots[i], level = Math.min(1, Math.max(0, g.level));
+        flare[i] = damp(flare[i], g.busy ? 0.35 + 0.3 * Math.sin(t * 5 + i) : 0, 1.6, dt);
+        churn[i] += dt * (0.16 + level * 0.34 + flare[i] * 0.5);
+        // the size is the reading; breathing stays within 4% of it so that it can still be compared
+        const breath = 1 + (0.012 + level * 0.028) * Math.sin(t * (0.9 + level) + i * 2.1);
+        u.ball.value.set([at.x, at.y, at.room, at.room * (0.2 + 0.8 * level) * breath * (1 + flare[i] * 0.08)], i * 4);
+        u.fire.value.set([level, churn[i], flare[i], breath], i * 4);
+      }
     },
-    resize(w, h) { u.aspect.value = w / h; u.tall.value = h; this.narrow = w < 720; },
+    resize(w, h) { u.view.value.set(w, h); looked = -1; },
   };
 }
 
@@ -500,7 +561,7 @@ export function createStage(canvas) {
   return {
     show(name) {
       if (now) free(now.scene);
-      now = SCENES[name] ? SCENES[name]() : null;
+      now = SCENES[name] ? SCENES[name](canvas) : null;
       gl.clear();
       size();
       wake(1500);

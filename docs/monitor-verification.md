@@ -105,7 +105,9 @@ monitor's.
 For 100 readings, compare the `/api/monitor` answer with the text on screen, in every style, in the
 panel, expanded and in the window.
 - Numbers match after rounding: whole % and °C and W, one decimal for GB (1 GB = 1024 MiB here).
-- The gauge's length is within 1% of the number beside it once it has stopped moving.
+- The gauge's length is within 1% of the number beside it once it has stopped moving. In Thermal the
+  gauge is a ball of fire whose surface moves, so check there that a higher reading is bigger and hotter
+  when averaged over 10 s, at 0, 25, 50, 75 and 100%, and that an unknown reading has no ball.
 - `seq` only goes up. Lines in the chart have no invented points.
 
 ### 6. Faults

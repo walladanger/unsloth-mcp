@@ -422,3 +422,12 @@ button.mon-fx{padding:4px 10px;font-size:13px}
 .mon-edge:is(.ne,.nw,.se,.sw){width:10px;height:10px}
 .mon-edge:is(.ne,.sw){cursor:nesw-resize}.mon-edge:is(.nw,.se){cursor:nwse-resize}
 .mon-edge:is(.n,.ne,.nw){top:0}.mon-edge:is(.s,.se,.sw){bottom:0}.mon-edge:is(.e,.ne,.se){right:0}.mon-edge:is(.w,.nw,.sw){left:0}
+/* ---- The panel as an app (frame.js): the header is the title bar ---- */
+.win-drag{position:absolute;inset:0;user-select:none;-webkit-user-select:none}
+[data-app] .top>:not(.win-drag,.win-btns){position:relative}
+[data-app] .top :is(.brand,.pill){pointer-events:none;user-select:none;-webkit-user-select:none}
+[data-app] .top{padding-right:142px}
+.win-btns{position:absolute;top:10px;right:8px;display:flex;gap:2px}
+.win-btns button.mon-btn{min-width:40px;min-height:36px}
+.win-btns button.mon-btn:last-child:is(:hover,:focus-visible){background:#c42b1c;color:#fff}
+[data-app] :is(.mon,.styles){top:var(--bar,58px)}

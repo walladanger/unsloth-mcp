@@ -170,7 +170,7 @@ def test_menu_builds(ctl: TrayController):
     pystray = pytest.importorskip("pystray")
     from unsloth_mcp.tray import build_menu
     labels = [i.text for i in build_menu(pystray, ctl).items if i is not pystray.Menu.SEPARATOR]
-    assert labels == ["GPU status", "Open control panel", "Load model (default: lean)", "Load model (full)",
+    assert labels == ["GPU status", "Open control panel", "Open in browser", "Load model (default: lean)", "Load model (full)",
                       "Load model (lean)", "Load last one-model-per-GPU setup", "Unload all models",
                       "Diagnostics",
                       "Diagnostic log folder", "Open server log",

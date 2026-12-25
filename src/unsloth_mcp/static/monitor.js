@@ -14,26 +14,7 @@
   const store = (key, value) => {
     try { return value === undefined ? localStorage.getItem(key) : localStorage.setItem(key, value); } catch (e) { return null; }
   };
-  const ICONS = {
-    expand: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5", shrink: "M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5",
-    window: "M10 5H5v14h14v-5M13 5h6v6M19 5l-8 8", minimize: "M5 12h14", close: "M6 6l12 12M18 6 6 18",
-    full: "M4 5h16v14H4zM8 9h8v6H8z", charts: "M4 19h16M5 15l4-5 4 3 6-8",
-  };
-  function icon(name, label, press) {
-    const b = make("button", "ghost mon-btn");
-    b.type = "button";
-    b.setAttribute("aria-label", label);
-    b.title = label;
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), path = document.createElementNS(svg.namespaceURI, "path");
-    svg.setAttribute("viewBox", "0 0 24 24");
-    svg.setAttribute("class", "ic");
-    svg.setAttribute("aria-hidden", "true");
-    path.setAttribute("d", ICONS[name]);
-    svg.append(path);
-    b.append(svg);
-    b.onclick = press;
-    return b;
-  }
+  const { own, api, icon, edges } = window.frame;
 
   const shell = make("div", "mon"), body = make("div", "mon-body"), more = make("div", "mon-more"), note = make("p", "mon-note");
   shell.id = "monitor";
@@ -198,10 +179,16 @@
       if (left() >= 0) break;
     }
     if (scenic) {
-      const first = LOW + Math.max(0, left() / zoom);
-      extra(first);
-      const rest = left() / zoom;  // a card taller than its smallest height gives less than asked
-      if (Math.abs(rest) > 2) extra(Math.max(LOW, first + rest));
+      // how much the card grows for each pixel asked depends on the style: rows that each grow, or a smallest height
+      let ask = LOW, before = left() / zoom, next = LOW + Math.max(0, before);
+      for (let i = 0; i < 4 && Math.abs(next - ask) > 2; i++) {
+        extra(next);
+        const now = left() / zoom, gives = (before - now) / (next - ask);
+        ask = next;
+        before = now;
+        next = Math.max(LOW, ask + now / (gives > 0.2 ? gives : 1));
+      }
+      if (before < 0) extra(next);
     } else {  // no scene to stretch: the charts grow instead
       const rows = getComputedStyle(more).gridTemplateRows.split(" ").length;
       more.style.setProperty("--chart", `${Math.min(560, 84 + Math.max(0, Math.floor(left() / zoom / rows)))}px`);
@@ -261,7 +248,7 @@
         window.panelFx.steady(false);
         document.dispatchEvent(new Event("monitor-closed"));
       }
-      for (const e of document.querySelectorAll("header.top, main, #styles")) e.inert = open;
+      for (const e of document.querySelectorAll(own ? "main, #styles" : "header.top, main, #styles")) e.inert = open;
       document.body.style.overflow = open ? "hidden" : "";
       big.replaceWith(big = expander(open));
       if (open) start();
@@ -325,8 +312,6 @@
 
   // ---- In its own window ----
   const main = document.querySelector("main"), bar = make("div", "mon-bar"), drag = make("div", "mon-drag pywebview-drag-region", "Monitor");
-  const own = new URLSearchParams(location.search).get("window") === "1";  // the frameless one
-  const api = (name, ...args) => window.pywebview?.api?.[name]?.(...args);
   const levels = window.panelFx.levels, fx = make("button", "ghost mon-btn mon-fx");
   const name = () => { fx.textContent = `Effects: ${levels.find(([id]) => id === root.dataset.fx)[1]}`; };
   fx.type = "button";
@@ -343,32 +328,7 @@
   main.replaceWith(shell);
   shell.classList.add("solo");
   shell.prepend(bar);
-  if (own) {  // no frame, so the page supplies the edges to pull
-    for (const side of ["n", "s", "e", "w", "ne", "nw", "se", "sw"]) {
-      const edge = make("div", `mon-edge ${side}`);
-      edge.onpointerdown = (e) => {
-        const x = e.screenX, y = e.screenY, w = innerWidth, h = innerHeight;
-        let sending = false, next = null;
-        edge.setPointerCapture(e.pointerId);
-        const send = async () => {
-          if (sending || !next) return;
-          sending = true;
-          const size = next;
-          next = null;
-          await api("resize", ...size, side.includes("w"), side.includes("n"));
-          sending = false;
-          send();
-        };
-        edge.onpointermove = (m) => {
-          const dx = m.screenX - x, dy = m.screenY - y;
-          next = [w + (side.includes("e") ? dx : side.includes("w") ? -dx : 0), h + (side.includes("s") ? dy : side.includes("n") ? -dy : 0)];
-          send();
-        };
-        edge.onpointerup = edge.onpointercancel = () => { edge.onpointermove = null; };
-      };
-      shell.append(edge);
-    }
-  }
+  if (own) edges(shell);
   const wanted = store("unsloth-monitor-charts");
   if (wanted === "1" || (wanted === null && getComputedStyle(root).getPropertyValue("--scene").trim() === "")) { shell.classList.add("charts"); chartBtn.setAttribute("aria-pressed", "true"); }
   start();

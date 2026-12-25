@@ -27,6 +27,7 @@ from . import diagnostics as diag
 
 COMPONENT = "tray"
 
+from . import app_window
 from .brand import brand_file
 from .config import Config, load_config
 
@@ -274,6 +275,10 @@ class TrayController:
         return r.json()
 
     def open_panel(self) -> None:
+        """The panel as an app when it is installed, otherwise in the browser."""
+        app_window.open_panel(self.base, self.config_path)
+
+    def open_in_browser(self) -> None:
         webbrowser.open(f"{self.base}/")
 
     def open_popup(self) -> None:
@@ -287,7 +292,8 @@ class TrayController:
             kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
         self._popup = subprocess.Popen(
             [sys.executable, "-m", "unsloth_mcp.popup", "--base", self.base,
-             "--style", self.cfg.mcp.panel_style], stdin=subprocess.DEVNULL, **kwargs)
+             "--style", self.cfg.mcp.panel_style,
+             *(["--config", self.config_path] if self.config_path else [])], stdin=subprocess.DEVNULL, **kwargs)
 
     def open_log(self) -> None:
         if sys.platform == "win32":
@@ -380,6 +386,7 @@ def build_menu(pystray, ctl: TrayController):
     items = [
         pystray.MenuItem("GPU status", lambda: _safe(ctl.open_popup), default=True),  # left-click
         pystray.MenuItem("Open control panel", lambda: ctl.open_panel()),
+        pystray.MenuItem("Open in browser", lambda: ctl.open_in_browser()),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem(f"Load model (default: {ctl.cfg.defaults.preset})",
                          lambda: _safe(ctl.load)),
