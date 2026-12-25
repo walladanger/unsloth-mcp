@@ -16,9 +16,9 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest>=8"]
-tray = ["pystray>=0.19", "Pillow>=10"]
+tray = []  # needs nothing more now; kept so that older install commands still work
 monitor = ["pywebview>=6.2", "nvidia-ml-py>=12.535"]
-app = ["unsloth-mcp[tray,monitor]"]
+app = ["unsloth-mcp[monitor]"]
 
 [project.scripts]
 unsloth-mcp = "unsloth_mcp.__main__:main"

@@ -67,8 +67,6 @@ def ensure_server(ctl: TrayController, config_path: str | None = None, timeout: 
     while time.monotonic() < deadline:
         if ctl.server_up():
             return None
-        if tray.poll() == 2:
-            return 'The tray needs extra packages. In the unsloth-mcp folder run: .venv\\Scripts\\pip install ".[app]"'
         if tray.poll() is not None:
             break
         time.sleep(0.5)

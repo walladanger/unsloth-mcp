@@ -4,7 +4,7 @@
 #   .\scripts\install-startup.ps1 -Load      # ...and load the default model at sign-in
 #   .\scripts\install-startup.ps1 -Remove    # take it out of Startup
 #
-# Run from the unsloth-mcp folder after:  .venv\Scripts\pip install ".[tray]"
+# Run from the unsloth-mcp folder after:  .venv\Scripts\pip install .
 param([switch]$Load, [switch]$Remove, [string]$Config = "")
 $ErrorActionPreference = "Stop"
 $startup = [Environment]::GetFolderPath("Startup")
@@ -19,7 +19,7 @@ if ($Remove) {
 $root = Split-Path -Parent $PSScriptRoot
 $exe = Join-Path $root ".venv\Scripts\unsloth-mcp-tray.exe"
 if (-not (Test-Path $exe)) {
-    throw "Not found: $exe. Run:  .venv\Scripts\pip install `".[tray]`"  in $root first."
+    throw "Not found: $exe. Run:  .venv\Scripts\pip install .  in $root first."
 }
 $arguments = @()
 if ($Load) { $arguments += "--load" }

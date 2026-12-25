@@ -6,7 +6,7 @@ Quitting unloads every model before it stops the server, so no engine is left ho
 If a server is already running on the configured port, the tray uses it and leaves it
 running on quit.
 
-Needs the optional extra: pip install ".[tray]"
+It needs no extra packages.
 """
 
 from __future__ import annotations
@@ -18,6 +18,8 @@ import sys
 import threading
 import time
 import webbrowser
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +32,8 @@ COMPONENT = "tray"
 from . import app_window
 from .brand import brand_file
 from .config import Config, load_config
+from .picture import Picture, draw
+from .tray_icon import SEPARATOR, Item, Menu, TrayIcon
 
 FALLBACK_LIT = "#22C55E"  # green, for a GPU with no colour in [mcp] gpu_colors
 DIM = 0.5  # a loading GPU's colour at half brightness: dull but still visible
@@ -302,122 +306,48 @@ class TrayController:
             webbrowser.open(self.log_path.as_uri())
 
 
-def _light(segments, size: int, gap: int = 0, glow: float = 1.0):
-    """Status lights of `size` px: one whole round dot per segment, side by side.
-
-    A lit dot gets a halo: a bright inner ring and a wide soft glow, scaled by `glow`
-    (the tray pulses it gently between about 0.6 and 1). Returns the image and the padding
-    left round the dots for the halo.
-    """
-    from PIL import Image, ImageDraw, ImageFilter
-
-    n = len(segments)
-    pad = max(6, round(size * 0.55))  # room for the halo to fade out before the image edge
-    width = n * size + (n - 1) * gap
-    img = Image.new("RGBA", (width + 2 * pad, size + 2 * pad), (0, 0, 0, 0))
-    boxes = [(pad + k * (size + gap), pad) for k in range(n)]
-    if any(lit for _, lit in segments):
-        for spread, alpha, blur in ((pad * 0.45, 170, pad * 0.42), (pad * 0.15, 240, pad * 0.18)):
-            halo = Image.new("RGBA", img.size, (0, 0, 0, 0))
-            hd = ImageDraw.Draw(halo)
-            for (x, y), (rgb, lit) in zip(boxes, segments):
-                if lit:
-                    e = spread * glow
-                    hd.ellipse((x - e, y - e, x + size - 1 + e, y + size - 1 + e),
-                               fill=tuple(rgb) + (round(alpha * glow),))
-            img.alpha_composite(halo.filter(ImageFilter.GaussianBlur(max(1.0, blur))))
-    d = ImageDraw.Draw(img)
-    for (x, y), (rgb, _) in zip(boxes, segments):
-        d.ellipse((x, y, x + size - 1, y + size - 1), fill=tuple(rgb) + (255,))
-    return img, pad
-
-
-# Dot size and gap for 1, 2 and 3 GPUs: plain icon, then the badge on Unsloth's sticker.
-# (About 1.5x the first version, at the user's request.)
-_PLAIN = {1: (40, 0), 2: (24, 5), 3: (16, 3)}
-_BADGE = {1: (28, 0), 2: (18, 3), 3: (13, 3)}
 PULSE = (1.0, 0.9, 0.75, 0.62, 0.75, 0.9)  # glow strength per tray frame: a slow, slight pulse
 
 
-def _icon_image(segments, unsloth: bool = False, glow: float = 1.0):
+def _icon_image(segments, unsloth: bool = False, glow: float = 1.0) -> Picture:
     """The tray icon: status lights, or Unsloth's sticker with the lights as a badge.
 
-    `segments` is light_segments()'s list, or one (r, g, b) colour for a plain lit light.
-    Each GPU in use gets its own whole dot, in GPU order.
+    `segments` is light_segments()'s list. Each GPU in use gets its own whole dot, in GPU order.
     """
-    from PIL import Image, ImageDraw
-
-    if isinstance(segments, tuple):
-        segments = [(segments, True)]
-    segments = list(segments)[:3]
-    n = len(segments)
-    img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    sticker_path = brand_file("sticker-96.png") if unsloth else None
-    if sticker_path is not None:  # fetched with `unsloth-mcp get-unsloth-logo`
-        sticker = Image.open(sticker_path).convert("RGBA").resize((60, 60), Image.Resampling.LANCZOS)
-        img.alpha_composite(sticker, (0, 0))
-        size, gap = _BADGE[n]
-        light, pad = _light(segments, size, gap, glow)
-        w = n * size + (n - 1) * gap
-        x0, y0 = 63 - w - 6, 63 - size - 6
-        if n == 1:  # a dark ring keeps the badge visible on the sticker
-            d.ellipse((x0, y0, 63, 63), fill=(24, 24, 24, 255))
-        else:  # a dark pill along the bottom right holds one dot per GPU
-            d.rounded_rectangle((x0, y0, 63, 63), radius=(size + 6) // 2, fill=(24, 24, 24, 255))
-        _paste(img, light, x0 + 3 - pad, y0 + 3 - pad)
-        return img
-    d.rounded_rectangle((2, 2, 62, 62), radius=14, fill=(24, 24, 27, 255))
-    size, gap = _PLAIN[n]
-    light, pad = _light(segments, size, gap, glow)
-    w = n * size + (n - 1) * gap
-    _paste(img, light, 32 - w // 2 - pad, 32 - size // 2 - pad)
-    return img
+    # 32 px: Windows scales it to the size the taskbar uses
+    return draw(tuple((tuple(rgb), lit) for rgb, lit in segments),
+                brand_file("sticker-96.png") if unsloth else None, glow, 32)
 
 
-def _paste(img, light, x: int, y: int) -> None:
-    """alpha_composite that allows the halo to run past the icon's edge (it is clipped there)."""
-    left, top = max(0, -x), max(0, -y)
-    right, bottom = min(light.width, img.width - x), min(light.height, img.height - y)
-    img.alpha_composite(light.crop((left, top, right, bottom)), (x + left, y + top))
-
-
-def build_menu(pystray, ctl: TrayController):
-    items = [
-        pystray.MenuItem("GPU status", lambda: _safe(ctl.open_popup), default=True),  # left-click
-        pystray.MenuItem("Open control panel", lambda: ctl.open_panel()),
-        pystray.MenuItem("Open in browser", lambda: ctl.open_in_browser()),
-        pystray.Menu.SEPARATOR,
-        pystray.MenuItem(f"Load model (default: {ctl.cfg.defaults.preset})",
-                         lambda: _safe(ctl.load)),
+def build_menu(ctl: TrayController, stop: Callable[[], Any]) -> Menu:
+    items: Menu = [
+        Item("GPU status", ctl.open_popup, default=True),  # left-click
+        Item("Open control panel", ctl.open_panel),
+        Item("Open in browser", ctl.open_in_browser),
+        SEPARATOR,
+        Item(f"Load model (default: {ctl.cfg.defaults.preset})", ctl.load),
     ]
-    def loader(name: str):
-        return lambda: _safe(ctl.load, name)  # pystray wants 0, 1 or 2 parameters
-
     for name, preset in ctl.cfg.presets.items():
         if preset.auto:  # "single" is for one-model-per-GPU loads, below
-            items.append(pystray.MenuItem(f"Load model ({name})", loader(name)))
-    items.append(pystray.MenuItem(  # can take minutes, so off the tray's own thread
-        "Load last one-model-per-GPU setup",
-        lambda: threading.Thread(target=_safe, args=(ctl.load_per_gpu,), daemon=True).start()))
+            items.append(Item(f"Load model ({name})", partial(ctl.load, name)))
     items += [
-        pystray.MenuItem("Unload all models", lambda: _safe(ctl.unload)),
-        pystray.Menu.SEPARATOR,
-        pystray.MenuItem("Diagnostics", lambda: webbrowser.open(f"{ctl.base}/#diagnostics")),
-        pystray.MenuItem("Diagnostic log folder", lambda: webbrowser.open(diag.ROOT.as_uri())),
-        pystray.MenuItem("Open server log", lambda: ctl.open_log()),
-        pystray.MenuItem("Quit (unloads models)", lambda icon: icon.stop()),
+        Item("Load last one-model-per-GPU setup",  # can take minutes, so off the tray's own thread
+             lambda: threading.Thread(target=_safe, args=(ctl.load_per_gpu,), daemon=True).start()),
+        Item("Unload all models", ctl.unload),
+        SEPARATOR,
+        Item("Diagnostics", lambda: webbrowser.open(f"{ctl.base}/#diagnostics")),
+        Item("Diagnostic log folder", lambda: webbrowser.open(diag.ROOT.as_uri())),
+        Item("Open server log", ctl.open_log),
+        Item("Quit (unloads models)", stop),
     ]
-    return pystray.Menu(*items)
+    return items
 
 
 def run_tray(ctl: TrayController, poll_s: float = 3.0) -> None:
-    import pystray
-
     unsloth = ctl.cfg.mcp.panel_style.startswith("unsloth")
     colours = ctl.cfg.mcp.gpu_colors
-    icon = pystray.Icon("unsloth-mcp", _icon_image([(COLOURS["idle"], False)], unsloth), "unsloth-mcp",
-                        build_menu(pystray, ctl))
+    icon = TrayIcon("unsloth-mcp", _icon_image([(COLOURS["idle"], False)], unsloth), "unsloth-mcp",
+                    build_menu(ctl, lambda: icon.stop()), _failed)
     stop = threading.Event()
 
     shown = {"segs": None, "pulse": ctl.cfg.mcp.pulse}  # what the icon shows; pulse() redraws its glow
@@ -428,7 +358,7 @@ def run_tray(ctl: TrayController, poll_s: float = 3.0) -> None:
             segs = shown["segs"]
             if segs and any(lit for _, lit in segs) and shown["pulse"]:
                 frame = (frame + 1) % len(PULSE)
-                icon.icon = _icon_image(segs, unsloth, PULSE[frame])
+                icon.set_picture(_icon_image(segs, unsloth, PULSE[frame]))
 
     def poll() -> None:
         last, prev, first = None, None, True
@@ -445,21 +375,20 @@ def run_tray(ctl: TrayController, poll_s: float = 3.0) -> None:
             prev, first = st, False
             _, segs = light_segments(st, (st or {}).get("gpu_colors") or colours)  # panel picks win
             if segs != last:
-                icon.icon = _icon_image(segs, unsloth)
+                icon.set_picture(_icon_image(segs, unsloth))
                 last = shown["segs"] = segs
             if st and isinstance(st.get("pulse"), bool):
                 shown["pulse"] = st["pulse"]  # switched in the panel
-            icon.title = summary(st)[:127]  # Windows tooltips are limited to 128 chars
+            icon.set_title(summary(st))
             stop.wait(poll_s)
 
-    def setup(ic) -> None:
-        ic.visible = True
+    def started() -> None:
         diag.event("tray.visible")
         threading.Thread(target=poll, daemon=True).start()
         threading.Thread(target=pulse, daemon=True).start()
 
     try:
-        icon.run(setup=setup)
+        icon.run(started)
     finally:
         stop.set()
         ctl.stop_server()
@@ -475,8 +404,12 @@ def _safe(fn, *args) -> None:
     try:
         fn(*args)
     except Exception as exc:  # noqa: BLE001  never let a menu click kill the tray
-        diag.event("tray.failure", error=exc)
-        _report(str(exc))
+        _failed(exc)
+
+
+def _failed(exc: Exception) -> None:
+    diag.event("tray.failure", error=exc)
+    _report(str(exc))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -489,13 +422,9 @@ def _main(argv: list[str] | None = None) -> int:
     ap.add_argument("--load", action="store_true",
                     help="Load the default model as soon as the server is up")
     args = ap.parse_args(argv)
-    try:
-        diag.event("tray.ui.import")
-        import PIL  # noqa: F401
-        import pystray  # noqa: F401
-    except Exception:  # noqa: BLE001  ImportError, or no display on Linux
+    if sys.platform != "win32":
         diag.event("tray.ui.unavailable")
-        _report('the tray needs extra packages: pip install ".[tray]"')
+        _report("the tray icon is for Windows; run unsloth-mcp instead")
         return 2
     with diag.span("config"):
         cfg = load_config(args.config)

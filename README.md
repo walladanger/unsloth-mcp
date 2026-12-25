@@ -288,7 +288,6 @@ Close Unsloth Studio's own server first, or give the two different ports.
 ## Start with Windows (tray icon)
 
 ```powershell
-.venv\Scripts\pip install ".[tray]"
 .\scripts\install-startup.ps1          # start at sign-in, and start it now
 .\scripts\install-startup.ps1 -Load    # ...and load the default model at sign-in
 .\scripts\install-startup.ps1 -Remove  # stop starting at sign-in
