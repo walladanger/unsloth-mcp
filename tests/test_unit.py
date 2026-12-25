@@ -222,6 +222,28 @@ def test_resolve_skips_helpers_and_duplicate_copies(tmp_path: Path):
     assert "lmstudio-community" not in msg and "Qwen4-35B-A3B-Q8_0  (" in msg
 
 
+def test_missing_shards_are_counted_and_refused(tmp_path: Path):
+    d = tmp_path / "Qwen4"
+    d.mkdir()
+    _small(d / "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00003.gguf", 10)
+    _small(d / "Qwen4-35B-A3B-UD-Q4_K_XL-00003-of-00003.gguf", 10)  # 00002 never arrived
+    _small(tmp_path / "Qwen3.8-27B-Q8_0.gguf", 29)
+    dirs = [str(tmp_path)]
+    by_name = {m.name: m for m in scan_model_dirs(dirs)}
+    part = by_name["Qwen4-35B-A3B-UD-Q4_K_XL"]
+    assert part.shards == 2 and part.missing_shards == 1
+    assert part.path.endswith("-00001-of-00003.gguf")
+    assert part.as_dict()["missing_shards"] == 1
+    assert by_name["Qwen3.8-27B-Q8_0"].missing_shards == 0  # single file
+    assert resolve_model("qwen3.8", dirs).endswith("Qwen3.8-27B-Q8_0.gguf")
+    with pytest.raises(ValueError) as e:  # named exactly
+        resolve_model("Qwen4-35B-A3B-UD-Q4_K_XL", dirs)
+    msg = str(e.value)
+    assert "missing" in msg and "Qwen4-35B-A3B-UD-Q4_K_XL" in msg
+    with pytest.raises(ValueError, match="missing"):
+        resolve_model("qwen4-35b-a3b-ud", dirs)  # matched by partial name
+
+
 def test_panel_colours_are_saved_and_override_the_config(tmp_path, monkeypatch):
     from unsloth_mcp import config as c
     monkeypatch.setattr(c, "colors_path", lambda: tmp_path / "gpu_colors.json")
