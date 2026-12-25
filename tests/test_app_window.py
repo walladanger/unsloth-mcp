@@ -47,7 +47,6 @@ def test_a_running_server_is_left_alone(monkeypatch):
 
 @pytest.mark.parametrize(("answers", "code", "says"), [
     ([False, False, True], None, None),
-    ([False, False], 2, "extra packages"),
     ([False, False], 1, "server.log"),
 ])
 def test_starts_the_tray_and_says_what_went_wrong(monkeypatch, answers, code, says):

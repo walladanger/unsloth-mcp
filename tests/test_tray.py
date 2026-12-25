@@ -3,7 +3,10 @@
 import json
 import os
 import socket
+import struct
 import sys
+import time
+import zlib
 from pathlib import Path
 
 import pytest
@@ -55,7 +58,6 @@ context_length = 262144
 
 
 def wait_for(ctl: TrayController, want: str, timeout: float = 30) -> dict:
-    import time
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         st = ctl.state()
@@ -107,11 +109,10 @@ def test_states_and_icon(tmp_path, monkeypatch):
     assert overall_state(mk("ready", "starting")) == "starting"
     assert overall_state(mk("ready", "failed")) == "failed"
     assert overall_state(mk("external")) == "ready"
-    pytest.importorskip("PIL")
     from unsloth_mcp.tray import _icon_image
-    assert _icon_image(COLOURS["ready"]).size == (64, 64)
-    plain = _icon_image(COLOURS["failed"], unsloth=True)  # logo not fetched: plain icon
-    assert plain.getpixel((32, 32))[:3] == COLOURS["failed"]
+    assert _icon_image([(COLOURS["ready"], True)]).size == 32
+    plain = _icon_image([(COLOURS["failed"], False)], unsloth=True)  # logo not fetched: plain icon
+    assert plain.getpixel(16, 16)[:3] == COLOURS["failed"]
 
 
 GPU_COLOURS = {"1": "#22D3EE", "2": "#A78BFA"}
@@ -147,34 +148,120 @@ def test_light_follows_gpu_colour():
 
 def test_lit_icon_glows_and_dim_does_not(tmp_path, monkeypatch):
     monkeypatch.setenv("UNSLOTH_MCP_BRAND_DIR", str(tmp_path / "none"))
-    pytest.importorskip("PIL")
-    from unsloth_mcp.tray import _icon_image
-    dim = _icon_image([((17, 106, 119), False)])
-    lit = _icon_image([(CYAN, True)])
-    assert dim.getpixel((32, 32))[:3] == (17, 106, 119)
-    assert lit.getpixel((32, 32))[:3] == CYAN
+    from unsloth_mcp.picture import draw
+    dim = draw((((17, 106, 119), False),))
+    lit = draw(((CYAN, True),))
+    assert dim.getpixel(32, 32)[:3] == (17, 106, 119)
+    assert lit.getpixel(32, 32)[:3] == CYAN
     # just outside the light: the glow tints the background only when lit
-    assert dim.getpixel((32, 7))[:3] == (24, 24, 27)
-    _, g, b = lit.getpixel((32, 7))[:3]
+    assert dim.getpixel(32, 7)[:3] == (24, 24, 27)
+    _, g, b, _ = lit.getpixel(32, 7)
     assert b > 27 and g > 24
     # two GPUs: two whole dots side by side, never one split light
-    two = _icon_image([(CYAN, True), (VIOLET, True)])
-    assert two.getpixel((18, 32))[:3] == CYAN and two.getpixel((46, 32))[:3] == VIOLET
-    assert two.getpixel((32, 32))[:3] != CYAN and two.getpixel((32, 32))[:3] != VIOLET  # gap
-    three = _icon_image([(CYAN, True), (VIOLET, False), ((248, 113, 113), True)])
-    assert three.getpixel((13, 32))[:3] == CYAN and three.getpixel((51, 32))[:3] == (248, 113, 113)
+    two = draw(((CYAN, True), (VIOLET, True)))
+    assert two.getpixel(18, 32)[:3] == CYAN and two.getpixel(46, 32)[:3] == VIOLET
+    assert two.getpixel(32, 32)[:3] not in (CYAN, VIOLET)  # gap
+    three = draw(((CYAN, True), (VIOLET, False), ((248, 113, 113), True)))
+    assert three.getpixel(13, 32)[:3] == CYAN and three.getpixel(51, 32)[:3] == (248, 113, 113)
+
+
+def _png(kind, rows, *extra):
+    def chunk(name, body):
+        return struct.pack(">I", len(body)) + name + body + bytes(4)  # the reader does not check the sum
+    h, w = len(rows), len(rows[0]) - 1
+    w //= {2: 3, 3: 1, 6: 4}[kind]
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, kind, 0, 0, 0))
+            + b"".join(chunk(n, b) for n, b in extra) + chunk(b"IDAT", zlib.compress(b"".join(map(bytes, rows)))))
+
+
+def test_reads_the_kinds_of_png_a_logo_may_be():
+    from unsloth_mcp.picture import read_png
+    # one row per filter: none, left, up, average, Paeth
+    rows = [[0, 10, 20, 30, 40, 50, 60], [1, 1, 2, 3, 4, 5, 6], [2, 1, 1, 1, 1, 1, 1],
+            [3, 1, 1, 1, 1, 1, 1], [4, 1, 1, 1, 1, 1, 1]]
+    w, h, px = read_png(_png(2, rows))
+    want = [[10, 20, 30, 40, 50, 60], [1, 2, 3, 5, 7, 9], [2, 3, 4, 6, 8, 10], [2, 2, 3, 5, 6, 7], [3, 3, 4, 6, 7, 8]]
+    assert (w, h) == (2, 5)
+    assert [[v for i in (0, 4) for v in px[y * 8 + i:y * 8 + i + 3]] for y in range(5)] == want
+    assert read_png(_png(3, [[0, 1, 0]], (b"PLTE", bytes([1, 2, 3, 4, 5, 6])), (b"tRNS", b"\x00")))[2] == \
+        bytes([4, 5, 6, 255, 1, 2, 3, 0])
+    for bad in (b"GIF89a", _png(6, [[0, 1, 2, 3, 4]])[:-12]):
+        with pytest.raises((ValueError, zlib.error)):
+            read_png(bad)
+
+
+def test_lights_sit_on_the_sticker_and_a_broken_one_is_skipped(tmp_path):
+    from unsloth_mcp.picture import draw
+    good, bad = tmp_path / "good.png", tmp_path / "bad.png"
+    good.write_bytes(_png(6, [[0] + [200, 100, 50, 255] * 96] * 96))
+    bad.write_bytes(b"not a picture")
+    icon = draw(((CYAN, True),), good)
+    assert icon.getpixel(10, 10) == (200, 100, 50, 255) and icon.getpixel(46, 46)[:3] == CYAN
+    assert icon.getpixel(62, 2)[3] == 0  # clear beside the sticker
+    assert draw(((CYAN, True),), bad).getpixel(32, 32)[:3] == CYAN
+
+
+def test_icon_bits_are_upside_down_bgra():
+    from unsloth_mcp.picture import Picture
+    pic = Picture(2)
+    pic.blend(0, (1, 2, 3), 1.0)
+    bits = pic.icon_bits()
+    assert struct.unpack("<IiiHH", bits[:16]) == (40, 2, 4, 1, 32)
+    assert bits[40:56] == bytes(8) + bytes([3, 2, 1, 255]) + bytes(4) and len(bits) == 40 + 16 + 8
 
 
 def test_menu_builds(ctl: TrayController):
-    os.environ.setdefault("PYSTRAY_BACKEND", "dummy")
-    pystray = pytest.importorskip("pystray")
     from unsloth_mcp.tray import build_menu
-    labels = [i.text for i in build_menu(pystray, ctl).items if i is not pystray.Menu.SEPARATOR]
-    assert labels == ["GPU status", "Open control panel", "Open in browser", "Load model (default: lean)", "Load model (full)",
-                      "Load model (lean)", "Load last one-model-per-GPU setup", "Unload all models",
-                      "Diagnostics",
-                      "Diagnostic log folder", "Open server log",
-                      "Quit (unloads models)"]
+    stopped = []
+    menu = build_menu(ctl, lambda: stopped.append(True))
+    assert [i.text for i in menu if i] == [
+        "GPU status", "Open control panel", "Open in browser", "Load model (default: lean)", "Load model (full)",
+        "Load model (lean)", "Load last one-model-per-GPU setup", "Unload all models", "Diagnostics",
+        "Diagnostic log folder", "Open server log", "Quit (unloads models)"]
+    assert [i.text for i in menu if i and i.default] == ["GPU status"]
+    menu[-1].action()
+    assert stopped == [True]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="puts a real icon in the Windows notification area")
+def test_the_real_icon_on_windows():
+    import threading
+    from unsloth_mcp import tray_icon as t
+    from unsloth_mcp.picture import draw
+    done, failed, seen = [], [], {}
+    icon = t.TrayIcon("unsloth-mcp-test", draw(((CYAN, True),), size=32), "one", [
+        t.Item("Left click", lambda: done.append("left"), default=True), t.SEPARATOR,
+        t.Item("Breaks", lambda: 1 / 0), t.Item("Second & last", lambda: done.append("menu"))], failed.append)
+
+    def wait(check):
+        end = time.monotonic() + 10
+        while not check() and time.monotonic() < end:
+            time.sleep(0.05)
+        return check()
+
+    def clicks():
+        try:
+            seen["icon made"] = bool(icon._handle)
+            seen["shown"] = icon._send(t.MODIFY, t.HAS_TIP)
+            icon.set_picture(draw(((VIOLET, False),), size=32))
+            icon.set_title("two")
+            seen["toast"] = icon.notify("message", "title")
+            t.windows().PostMessage(icon._hwnd, t.WM_ICON, 0, t.LEFT_UP)
+            seen["left click"] = wait(lambda: done == ["left"])
+            for keys, good in ((2, lambda: bool(failed)), (3, lambda: done[-1:] == ["menu"])):
+                t.windows().PostMessage(icon._hwnd, t.WM_ICON, 0, t.RIGHT_UP)
+                time.sleep(1)  # the menu is open
+                for key in [0x28] * keys + [0x0D]:  # down, then Enter
+                    t.windows().PostMessage(icon._hwnd, 0x0100, key, 0)
+                seen[f"menu item {keys}"] = wait(good)
+            t.windows().PostMessage(icon._hwnd, t.WM_CLOSE, 0, 0)
+        finally:
+            icon.stop()
+
+    worker = threading.Thread(target=clicks)
+    icon.run(worker.start)
+    worker.join(30)
+    assert seen and not [k for k, v in seen.items() if not v], seen
 
 
 def test_toast_events():
@@ -212,9 +299,8 @@ def test_popup_rows_list_every_gpu():
 
 
 def test_lit_light_has_a_halo_and_pulses():
-    pytest.importorskip("PIL")
-    from unsloth_mcp.tray import _icon_image
-    bright, soft = _icon_image([(CYAN, True)]), _icon_image([(CYAN, True)], glow=0.62)
+    from unsloth_mcp.picture import draw
+    bright, soft = draw(((CYAN, True),)), draw(((CYAN, True),), glow=0.62)
     # the halo reaches well past the light, and the pulse dims it without moving the light
-    assert sum(bright.getpixel((32, 6))[:3]) > sum(soft.getpixel((32, 6))[:3])
-    assert bright.getpixel((32, 32))[:3] == soft.getpixel((32, 32))[:3] == CYAN
+    assert sum(bright.getpixel(32, 6)[:3]) > sum(soft.getpixel(32, 6)[:3])
+    assert bright.getpixel(32, 32)[:3] == soft.getpixel(32, 32)[:3] == CYAN
