@@ -13,7 +13,7 @@ from . import diagnostics as diag
 import anyio
 from starlette.requests import Request
 
-from . import styles, telemetry, window as frameless
+from . import telemetry, window as frameless
 from .supervisor import _no_window
 from .brand import brand_file
 from .config import load_studio_key
@@ -62,8 +62,8 @@ LOAD_FIELDS = {"model", "instance", "preset", "context_length", "gpus", "cache_t
                "wait_seconds"}
 
 
-# An added style can carry CSS. This keeps the page from loading anything from other sites,
-# whatever that CSS says.
+# The page loads nothing from other sites.
+_LOOKS = ("unsloth", "unsloth-light", "unsloth-dark")  # the first follows the system
 _CSP = ("default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
         "font-src 'self' data:; object-src 'none'; base-uri 'none'")
 
@@ -81,11 +81,11 @@ class MonitorWindow:
     def __init__(self) -> None:
         self.proc: subprocess.Popen | None = None
 
-    def open(self, base: str, style: str, fx: str, background: str) -> str:
+    def open(self, base: str, style: str, background: str) -> str:
         if self.proc is not None and self.proc.poll() is None:
             return "already open"
         self.proc = subprocess.Popen(
-            [sys.executable, "-m", "unsloth_mcp.monitor_window", "--base", base, "--style", style, "--fx", fx,
+            [sys.executable, "-m", "unsloth_mcp.monitor_window", "--base", base, "--style", style,
              "--background", background],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **_no_window())
         return "opened"
@@ -97,10 +97,10 @@ def _on_this_pc(request: Request) -> bool:
 
 
 def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
-    library = styles.Library()
-    style = ctl.cfg.mcp.panel_style if library.valid(ctl.cfg.mcp.panel_style) else "smolagent"
+    # a config.toml from before may still name a look that is gone
+    style = ctl.cfg.mcp.panel_style if ctl.cfg.mcp.panel_style in _LOOKS else _LOOKS[0]
     page = (STATIC / "panel.html").read_text(encoding="utf-8").replace(
-        'data-style="smolagent"', f'data-style="{style}"', 1)
+        'data-style="unsloth"', f'data-style="{style}"', 1)
 
     @mcp.custom_route("/", methods=["GET"], include_in_schema=False)
     async def index(request: Request) -> Response:
@@ -108,7 +108,7 @@ def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
         return HTMLResponse(page, headers={"Content-Security-Policy": _csp(request)})
 
     monitor_page = (STATIC / "monitor.html").read_text(encoding="utf-8").replace(
-        'data-style="smolagent"', f'data-style="{style}"', 1)
+        'data-style="unsloth"', f'data-style="{style}"', 1)
     sampler, window = telemetry.Sampler(), MonitorWindow()
 
     @mcp.custom_route("/monitor", methods=["GET"], include_in_schema=False)
@@ -131,7 +131,7 @@ def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
 
     @mcp.custom_route("/api/monitor/window", methods=["POST"], include_in_schema=False)
     async def monitor_window(request: Request) -> Response:
-        # POST {style, fx, background}: open the frameless window on this PC. {"native": false}
+        # POST {style, background}: open the frameless window on this PC. {"native": false}
         # tells the page to open an ordinary browser window instead.
         if not _same_origin(request):
             return _err(PermissionError("Cross-site request refused."), 403)
@@ -139,11 +139,10 @@ def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
             body = await _json_body(request)
             if not _on_this_pc(request) or not frameless.available():
                 return JSONResponse({"native": False})
-            wanted, fx = str(body.get("style") or ""), str(body.get("fx") or "full")
+            wanted = str(body.get("style") or "")
             colour = str(body.get("background") or "")
-            state = window.open(str(request.base_url).rstrip("/"), wanted if library.valid(wanted) else style,
-                                fx if fx in ("full", "calm", "off") else "full",
-                                colour if re.fullmatch(r"#[0-9a-fA-F]{6}", colour) else "#111316")
+            state = window.open(str(request.base_url).rstrip("/"), wanted if wanted in _LOOKS else style,
+                                colour if re.fullmatch(r"#[0-9a-fA-F]{6}", colour) else "#181818")
             return JSONResponse({"native": True, "state": state})
         except Exception as exc:  # noqa: BLE001  shown in the panel
             return _err(exc)
@@ -156,43 +155,6 @@ def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
             return Response("Not found", status_code=404)
         return FileResponse(target, media_type=_TYPES[target.suffix],
                             headers={"Cache-Control": "no-cache"})
-
-    @mcp.custom_route("/styles/{id}.css", methods=["GET"], include_in_schema=False)
-    async def style_css(request: Request) -> Response:
-        found = library.get(request.path_params["id"])
-        if found is None:
-            return Response("Not found", status_code=404)
-        return Response(styles.stylesheet(found), media_type="text/css",
-                        headers={"Cache-Control": "no-cache"})
-
-    @mcp.custom_route("/styles/{id}/font/{n:int}", methods=["GET"], include_in_schema=False)
-    async def style_font(request: Request) -> Response:
-        found = library.get(request.path_params["id"])
-        font = styles.font_file(found, request.path_params["n"]) if found else None
-        if font is None:
-            return Response("Not found", status_code=404)
-        return Response(font[0], media_type=font[1], headers={"Cache-Control": "max-age=3600"})
-
-    @mcp.custom_route("/api/styles", methods=["GET", "POST"], include_in_schema=False)
-    async def style_list(request: Request) -> Response:
-        # GET: every style. POST {file, filename}: add a design system (a packed style or a
-        # tokens.json). POST {remove: id}: delete one the user added.
-        if request.method == "GET":
-            return JSONResponse({"styles": library.listing(), "default": style})
-        if not _same_origin(request):
-            return _err(PermissionError("Cross-site request refused."), 403)
-        try:
-            body = await _json_body(request)
-            if "remove" in body:
-                library.remove(str(body["remove"]))
-                return JSONResponse({"styles": library.listing(), "default": style})
-            added = styles.from_upload(body.get("file"), str(body.get("filename") or ""))
-            library.add(added)
-            diag.event("panel.style")
-            return JSONResponse({"added": added["id"], "notes": added["notes"],
-                                 "styles": library.listing(), "default": style})
-        except Exception as exc:  # noqa: BLE001  shown in the panel
-            return _err(exc)
 
     @mcp.custom_route("/api/diagnostics", methods=["GET"], include_in_schema=False)
     async def diagnostics(request: Request) -> Response:

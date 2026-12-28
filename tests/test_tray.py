@@ -111,7 +111,7 @@ def test_states_and_icon(tmp_path, monkeypatch):
     assert overall_state(mk("external")) == "ready"
     from unsloth_mcp.tray import _icon_image
     assert _icon_image([(COLOURS["ready"], True)]).size == 32
-    plain = _icon_image([(COLOURS["failed"], False)], unsloth=True)  # logo not fetched: plain icon
+    plain = _icon_image([(COLOURS["failed"], False)])  # logo not fetched: plain icon
     assert plain.getpixel(16, 16)[:3] == COLOURS["failed"]
 
 

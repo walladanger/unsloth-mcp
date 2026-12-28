@@ -123,10 +123,10 @@ def test_window_opens_once_with_checked_values(client, monkeypatch):
 
     monkeypatch.setattr(window, "available", (lambda: True))
     monkeypatch.setattr(panel.subprocess, "Popen", lambda args, **_kw: started.append(args) or Proc())
-    body = {"style": "--evil", "fx": "nope", "background": "red;x"}
+    body = {"style": "--evil", "background": "red;x"}
     assert client.post("/api/monitor/window", json=body).json() == {"native": True, "state": "opened"}
     assert client.post("/api/monitor/window", json=body).json()["state"] == "already open"
-    assert len(started) == 1 and "--evil" not in started[0] and "nope" not in started[0] and "red;x" not in started[0]
+    assert len(started) == 1 and "--evil" not in started[0] and "red;x" not in started[0]
 
 
 def test_window_needs_this_pc_and_this_page(client, monkeypatch):

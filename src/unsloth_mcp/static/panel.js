@@ -80,8 +80,6 @@ function meter(label, used, total, colour) {
   const p = el("div", "prog" + (used / total > 0.92 ? " hot" : ""));
   const fill = el("i");
   fill.style.width = `${Math.min(100, (100 * used) / total)}%`;
-  m.style.setProperty("--pct", Math.round(Math.min(100, (100 * used) / total)));  // for gauges drawn by a style
-  if (colour) m.style.setProperty("--gauge", colour);
   if (colour) fill.style.background = colour;  // the GPU's own colour; .hot still turns it red
   p.append(fill);
   m.append(row, p);
@@ -89,10 +87,7 @@ function meter(label, used, total, colour) {
 }
 
 function updateMeter(m, next) {
-  // Keep the element on the page and change its numbers, so a style can animate the difference.
-  m.style.setProperty("--pct", next.style.getPropertyValue("--pct"));
-  const gauge = next.style.getPropertyValue("--gauge");
-  if (gauge) m.style.setProperty("--gauge", gauge); else m.style.removeProperty("--gauge");
+  // Keep the element on the page and change its numbers, so the bar can glide to them.
   m.querySelector(".row").replaceWith(next.querySelector(".row"));
   m.querySelector(".prog").className = next.querySelector(".prog").className;
   m.querySelector(".prog i").style.cssText = next.querySelector(".prog i").style.cssText;
@@ -262,7 +257,6 @@ function render(s) {
     c.append(d);
   }
   if (!s.connections.models.length) c.append(el("span", "muted", "Nothing loaded."));
-  window.panelFx.status(st, gpuColors);
 }
 
 // ---- one model per GPU: two rows (one on each 3090) or three (plus the 4070) ----------
@@ -285,7 +279,6 @@ async function showLogs(name) {
   $("logBox").hidden = false;
   $("logTitle").textContent = `Logs: ${name}`;
   $("logs").textContent = r.lines.join("\n") || "(no output yet)";
-  window.panelFx.reveal("logBox");
   $("logBox").scrollIntoView({ behavior: "smooth" });
 }
 
@@ -642,7 +635,6 @@ async function runSpeed(instance, btn) {
     const r = await api("/api/speed", { instance });
     drawSpeed(r.history || []);
     $("msg").textContent = `${instance}: ${r.gen_tokens_per_s} tokens per second.`;
-    window.panelFx.reveal("speed");
     $("speed").scrollIntoView({ behavior: "smooth", block: "nearest" });
   } catch (e) { $("msg").textContent = e.message; }
   finally { btn.disabled = false; btn.textContent = "Speed test"; }

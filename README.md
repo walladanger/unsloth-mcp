@@ -42,22 +42,14 @@ waits until the model answers, and stops the whole process tree to unload.
   preset fits right now. From there you can load a model (choosing the model, instance name,
   GPUs, preset and an optional context length), unload it, see its logs, and copy the URLs
   your apps need. It only answers on your own PC and refuses requests from other websites.
-- **Panel styles:** the arrows at the top right step through the looks, and the button between
-  them opens a drawer with all of them. Each browser remembers its choice. Five presets
-  (Faceplate, Observatory, Thermal, Cloud forest, Blueprint) have a 3D scene driven by each
-  GPU's memory, tabs, and their own motion. **Effects** in the drawer sets that to Full, Calm
-  (a still picture) or Off. **Add a design system** takes the `tokens.json` of a design system
-  repository; see [docs/design-systems.md](docs/design-systems.md). SmolAgent is still the
-  default, and it follows your system's light or dark setting, or you can pin it to light or
-  dark. The Revline styles are Garage, Telemetry, Studio Day and Studio Night, with colours
-  taken from Revline's `RevTokens` presets. The Unsloth styles (follows system, Light, Dark)
-  use Unsloth Studio's green, greys and 12px corners, with Inter for text. Unsloth's logo is
+- **Light, Dark or System:** the switch at the top right. The panel uses Unsloth Studio's green,
+  greys and 12px corners, with Inter for text. System follows your PC's setting. Each browser
+  remembers its choice, and `[mcp] panel_style` in `config.toml` sets the default. Unsloth's logo is
   their trademark, so it isn't shipped here: run `unsloth-mcp get-unsloth-logo` once to download
-  it from Unsloth's GitHub into `~/.unsloth-mcp/brand/unsloth/`. The Unsloth styles then show it
-  in the header and as the tab icon, and with `panel_style` set to an Unsloth style the tray icon
-  becomes Unsloth's sticker with a status badge. Without it they show a text label instead.
-  `[mcp] panel_style` in `config.toml` sets the default. The fonts (Barlow, JetBrains Mono,
-  DM Sans, Inter and the presets' own; SIL OFL) and three.js (MIT) are bundled, so the panel works offline.
+  it from Unsloth's GitHub into `~/.unsloth-mcp/brand/unsloth/`. The panel then shows it in the
+  header and as the tab icon, and the tray icon becomes Unsloth's sticker with a status badge.
+  Without it they show a text label and plain status lights. The fonts (Inter and JetBrains Mono,
+  SIL OFL) are bundled, so the panel works offline.
 - **GPU status lights:** each GPU has its own colour (`[mcp] gpu_colors`, cyan for GPU 0,
   violet for GPU 1 and coral red for GPU 2 by default). While a model loads, the tray icon and the panel's status dots
   show that GPU's colour dimmed; once the model answers, the colour brightens with a faint glow,
@@ -211,8 +203,8 @@ The control panel can run as a Windows app, in a window of its own without a fra
 ```
 
 Open **Unsloth control** from the Start menu, or **Open control panel** in the tray menu. It is the same
-panel as in the browser, with the same styles. Drag it by its header, pull any edge, double-click the header
-to maximise, or press F11 for full screen. It remembers its size and the style you pick in it.
+panel as in the browser, with the same light and dark looks. Drag it by its header, pull any edge, double-click the header
+to maximise, or press F11 for full screen. It remembers its size and whether you picked light or dark.
 
 If the server is not running, the app starts the tray, which starts the server. Closing the window leaves
 both running, so loaded models stay loaded; use **Quit** in the tray to stop them. **Open in browser** in the
@@ -221,18 +213,17 @@ tray menu still opens the browser.
 ### The monitor
 
 The Memory card shows every GPU, and its two buttons open the monitor: load, memory, temperature and
-power for each GPU, plus CPU and RAM, in the style you picked.
+power for each GPU, plus CPU and RAM.
 
 - **Expand** fills the page and adds two minutes of history. Esc closes it.
 - **Own window** opens it apart from the browser, without a frame: drag it by the top, pull any edge,
   minimise, full screen (or double-click the top) and close. It shrinks to fit when small.
-- In styles with a 3D scene, drag the card's bottom edge to change its height. Double-click resets it.
 
 The frameless window needs the same install as [the app](#the-app). Without it, the button opens a normal
 browser window.
 
-It uses the WebView2 that comes with Windows 11, draws 20 frames a second, and stops while minimised. Set
-**Effects** to Calm or Off to use less. GPU readings are taken in the server, once a second at most
+It uses the WebView2 that comes with Windows 11, draws only when a new reading arrives, and stops
+while minimised. GPU readings are taken in the server, once a second at most
 however many monitors are open, and not at all when none is. How to check the numbers against other
 tools is planned in [docs/monitor-verification.md](docs/monitor-verification.md) and has not been done yet.
 

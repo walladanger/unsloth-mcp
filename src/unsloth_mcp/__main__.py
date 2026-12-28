@@ -4,9 +4,7 @@
   unsloth-mcp measure [--preset NAME ...]   load each preset once and report memory and speed
   unsloth-mcp delegate --task FILE ...      give the local model a small coding job, get a patch
   unsloth-mcp models [--all] [--json]       list the local GGUF models and exit
-  unsloth-mcp get-unsloth-logo              download Unsloth's logo for the Unsloth styles
-  unsloth-mcp add-style FOLDER_OR_FILE      add a design system to the control panel
-  unsloth-mcp pack-style FOLDER [-o FILE]   pack a design system and its fonts into one file
+  unsloth-mcp get-unsloth-logo              download Unsloth's logo for the panel and the tray icon
 """
 
 from __future__ import annotations
@@ -14,7 +12,6 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from pathlib import Path
 
 from .config import load_config
 from .coding import apply_coding_defaults
@@ -66,33 +63,8 @@ def get_logo_main() -> int:
     except Exception as exc:  # noqa: BLE001
         print(f"Could not download the Unsloth logo: {exc}", file=sys.stderr)
         return 1
-    print(f"Unsloth's logo is in {brand_dir()} for the Unsloth panel styles and tray icon. "
+    print(f"Unsloth's logo is in {brand_dir()} for the panel and the tray icon. "
           "It is Unsloth's trademark: keep it on this PC.")
-    return 0
-
-
-def style_main(command: str, argv: list[str]) -> int:
-    from . import styles
-
-    ap = argparse.ArgumentParser(prog=f"unsloth-mcp {command}")
-    ap.add_argument("source", help="A design system folder with a tokens.json, or a packed style file")
-    if command == "pack-style":
-        ap.add_argument("-o", "--output", help="Where to write the file (default: ./<id>.json)")
-    args = ap.parse_args(argv)
-    try:
-        style = styles.pack(args.source)
-        if command == "add-style":
-            path = styles.Library().add(style)
-            print(f"Added {style['name']} ({path}). Reload the control panel and open Style to use it.")
-        else:
-            path = Path(args.output or f"{style['id']}.json")
-            path.write_text(json.dumps(style, ensure_ascii=False), encoding="utf-8")
-            print(f"Wrote {path} ({path.stat().st_size / 1000:.0f} KB).")
-    except (styles.StyleError, OSError) as exc:
-        print(exc, file=sys.stderr)
-        return 1
-    for note in style["notes"]:
-        print(f"Note: {note}")
     return 0
 
 
@@ -140,8 +112,6 @@ def _main(argv: list[str] | None = None) -> int:
         return models_main(argv[1:])
     if argv[:1] == ["get-unsloth-logo"]:
         return get_logo_main()
-    if argv[:1] in (["add-style"], ["pack-style"]):
-        return style_main(argv[0], argv[1:])
     ap = argparse.ArgumentParser(prog="unsloth-mcp", description=__doc__)
     ap.add_argument("--config", help="Path to config.toml (default ~/.unsloth-mcp/config.toml)")
     ap.add_argument("--stdio", action="store_true",

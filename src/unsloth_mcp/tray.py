@@ -296,7 +296,6 @@ class TrayController:
             kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
         self._popup = subprocess.Popen(
             [sys.executable, "-m", "unsloth_mcp.popup", "--base", self.base,
-             "--style", self.cfg.mcp.panel_style,
              *(["--config", self.config_path] if self.config_path else [])], stdin=subprocess.DEVNULL, **kwargs)
 
     def open_log(self) -> None:
@@ -309,14 +308,14 @@ class TrayController:
 PULSE = (1.0, 0.9, 0.75, 0.62, 0.75, 0.9)  # glow strength per tray frame: a slow, slight pulse
 
 
-def _icon_image(segments, unsloth: bool = False, glow: float = 1.0) -> Picture:
-    """The tray icon: status lights, or Unsloth's sticker with the lights as a badge.
+def _icon_image(segments, glow: float = 1.0) -> Picture:
+    """The tray icon: status lights, or Unsloth's sticker with the lights as a badge if the logo was fetched.
 
     `segments` is light_segments()'s list. Each GPU in use gets its own whole dot, in GPU order.
     """
     # 32 px: Windows scales it to the size the taskbar uses
     return draw(tuple((tuple(rgb), lit) for rgb, lit in segments),
-                brand_file("sticker-96.png") if unsloth else None, glow, 32)
+                brand_file("sticker-96.png"), glow, 32)
 
 
 def build_menu(ctl: TrayController, stop: Callable[[], Any]) -> Menu:
@@ -344,9 +343,8 @@ def build_menu(ctl: TrayController, stop: Callable[[], Any]) -> Menu:
 
 
 def run_tray(ctl: TrayController, poll_s: float = 3.0) -> None:
-    unsloth = ctl.cfg.mcp.panel_style.startswith("unsloth")
     colours = ctl.cfg.mcp.gpu_colors
-    icon = TrayIcon("unsloth-mcp", _icon_image([(COLOURS["idle"], False)], unsloth), "unsloth-mcp",
+    icon = TrayIcon("unsloth-mcp", _icon_image([(COLOURS["idle"], False)]), "unsloth-mcp",
                     build_menu(ctl, lambda: icon.stop()), _failed)
     stop = threading.Event()
 
@@ -358,7 +356,7 @@ def run_tray(ctl: TrayController, poll_s: float = 3.0) -> None:
             segs = shown["segs"]
             if segs and any(lit for _, lit in segs) and shown["pulse"]:
                 frame = (frame + 1) % len(PULSE)
-                icon.set_picture(_icon_image(segs, unsloth, PULSE[frame]))
+                icon.set_picture(_icon_image(segs, PULSE[frame]))
 
     def poll() -> None:
         last, prev, first = None, None, True
@@ -375,7 +373,7 @@ def run_tray(ctl: TrayController, poll_s: float = 3.0) -> None:
             prev, first = st, False
             _, segs = light_segments(st, (st or {}).get("gpu_colors") or colours)  # panel picks win
             if segs != last:
-                icon.set_picture(_icon_image(segs, unsloth))
+                icon.set_picture(_icon_image(segs))
                 last = shown["segs"] = segs
             if st and isinstance(st.get("pulse"), bool):
                 shown["pulse"] = st["pulse"]  # switched in the panel

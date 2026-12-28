@@ -1,5 +1,5 @@
 // The monitor: every GPU, the CPU and RAM, read once a second.
-// In the panel, the Memory card can be made taller, expanded over the whole page, or opened in a
+// In the panel, the Memory card can be expanded over the whole page, or opened in a
 // window of its own. That window (monitor.html) runs this same file and draws its own title bar.
 (() => {
   const root = document.documentElement, memory = document.getElementById("memory"), mem = document.getElementById("mem");
@@ -39,15 +39,15 @@
                value: g.used_mib == null ? "Not reported" : `${gb(g.used_mib)} / ${g.total_mib ? gb(g.total_mib) : "?"} GB`,
                pct: share(g.used_mib, g.total_mib), load: g.util_pct, second: share(g.used_mib, g.total_mib),
                stats: stats.filter(Boolean).join("  ·  ") || "No load, heat or power reading",
-               colour: d.gpu_colors[String(g.index)] || css("--mute"), busy: d.loading.includes(g.index) };
+               colour: d.gpu_colors[String(g.index)] || css("--mute") };
     });
     const cores = d.cpu.cores.length;
     list.push({ key: "cpu", label: "CPU", value: d.cpu.util_pct == null ? "Not reported" : `${Math.round(d.cpu.util_pct)}%`,
                 pct: d.cpu.util_pct, load: d.cpu.util_pct, second: null, cores: d.cpu.cores,
-                stats: cores ? `${cores} threads  ·  busiest ${Math.round(Math.max(0, ...d.cpu.cores))}%` : "", colour: css("--acc"), busy: false });
+                stats: cores ? `${cores} threads  ·  busiest ${Math.round(Math.max(0, ...d.cpu.cores))}%` : "", colour: css("--acc") });
     list.push({ key: "ram", label: "RAM", value: `${gb(d.ram.used_mib)} / ${gb(d.ram.total_mib)} GB`, pct: share(d.ram.used_mib, d.ram.total_mib),
                 load: share(d.ram.used_mib, d.ram.total_mib), second: null, stats: `${gb(d.ram.total_mib - d.ram.used_mib)} GB free`,
-                colour: css("--ok"), busy: false });
+                colour: css("--ok") });
     return list;
   }
   function drawGauges(list) {
@@ -67,8 +67,6 @@
     for (const g of list) {
       const m = have.get(g.key), pct = Math.round(g.pct ?? 0);
       m.classList.toggle("unknown", g.pct == null);
-      m.style.setProperty("--pct", pct);
-      m.style.setProperty("--gauge", g.colour);
       m.querySelector(".val").textContent = g.value;
       m.querySelector(".mon-stats").textContent = g.stats;
       m.querySelector(".prog").classList.toggle("hot", pct > 92);
@@ -152,7 +150,6 @@
       }
       drawGauges(list);
       drawCharts(list);
-      window.panelFx.gauges(list.map((g) => ({ pct: (g.pct ?? 0) / 100, colour: g.colour, busy: g.busy })));
       shell.classList.remove("stale");
       note.textContent = d.gpu_source === "none" ? "No NVIDIA GPU readings: the driver's tools were not found."
         : d.rejected.length ? `Left out as impossible: ${d.rejected.join(", ")}.` : "";
@@ -163,48 +160,29 @@
     timer = setTimeout(read, wait);
   }
 
-  // ---- Size: the scene takes the space the gauges and charts leave ----
-  const LOW = -150, HIGH = 700;
-  const extra = (px) => memory.style.setProperty("--extra", `${Math.round(px)}px`);
+  // ---- Size: the charts take the space the gauges leave ----
   function fill() {
     if (!on) return;
-    const style = getComputedStyle(shell), scenic = root.classList.contains("has-scene");
+    const style = getComputedStyle(shell);
     const room = shell.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
     const left = () => room - body.getBoundingClientRect().height;
     more.style.removeProperty("--chart");
     let zoom = 1;
     for (const z of [1, 0.85, 0.7, 0.6, 0.5]) {  // a small window shows everything smaller before it scrolls
       body.style.zoom = zoom = z;
-      extra(scenic ? LOW : 0);
       if (left() >= 0) break;
     }
-    if (scenic) {
-      // how much the card grows for each pixel asked depends on the style: rows that each grow, or a smallest height
-      let ask = LOW, before = left() / zoom, next = LOW + Math.max(0, before);
-      for (let i = 0; i < 4 && Math.abs(next - ask) > 2; i++) {
-        extra(next);
-        const now = left() / zoom, gives = (before - now) / (next - ask);
-        ask = next;
-        before = now;
-        next = Math.max(LOW, ask + now / (gives > 0.2 ? gives : 1));
-      }
-      if (before < 0) extra(next);
-    } else {  // no scene to stretch: the charts grow instead
-      const rows = getComputedStyle(more).gridTemplateRows.split(" ").length;
-      more.style.setProperty("--chart", `${Math.min(560, 84 + Math.max(0, Math.floor(left() / zoom / rows)))}px`);
-    }
+    const rows = getComputedStyle(more).gridTemplateRows.split(" ").length;
+    more.style.setProperty("--chart", `${Math.min(560, 84 + Math.max(0, Math.floor(left() / zoom / rows)))}px`);
   }
   const sizes = new ResizeObserver(fill);
   sizes.observe(shell);
-  sizes.observe(mem);  // its height changes with the style, the font and the number of cards
-  document.addEventListener("stylechange", fill);
-  document.addEventListener("scenechange", fill);
+  sizes.observe(mem);  // its height changes with the font and the number of cards
   document.fonts?.ready.then(fill);
 
   function start() {
     on = true;
     history = new Map();
-    window.panelFx.steady(true);
     fill();
     read();
   }
@@ -217,7 +195,6 @@
   }
   function park(yes) {  // called by the window's process when it is minimised and restored
     parked = yes;
-    window.panelFx.park(yes);
     if (!yes) read();
   }
   document.addEventListener("visibilitychange", () => { if (!document.hidden) read(); });
@@ -226,13 +203,10 @@
   // ---- In the panel ----
   if (!solo) {
     const place = document.createComment("memory"), tools = make("div", "mon-tools");
-    let wasBridge = false;
     function swap(open) {
       if (open) {
-        wasBridge = memory.classList.contains("bridge");
         memory.before(place);
         body.prepend(memory);
-        memory.classList.add("bridge");
         mem.replaceChildren();
         document.body.append(shell);
         shell.classList.toggle("charts", true);
@@ -240,12 +214,9 @@
         on = false;
         clearTimeout(timer);
         place.replaceWith(memory);
-        memory.classList.toggle("bridge", wasBridge);
         shell.remove();
         more.replaceChildren();
         mem.replaceChildren();
-        height(saved());
-        window.panelFx.steady(false);
         document.dispatchEvent(new Event("monitor-closed"));
       }
       for (const e of document.querySelectorAll(own ? "main, #styles" : "header.top, main, #styles")) e.inert = open;
@@ -257,70 +228,33 @@
       const from = big.getBoundingClientRect(), focus = () => big.focus({ preventScroll: true });
       root.style.setProperty("--from-x", `${from.x + from.width / 2}px`);
       root.style.setProperty("--from-y", `${from.y + from.height / 2}px`);
-      if (document.startViewTransition && root.dataset.fx === "full") document.startViewTransition(() => swap(open)).updateCallbackDone.then(focus);
+      if (document.startViewTransition && !matchMedia("(prefers-reduced-motion:reduce)").matches) document.startViewTransition(() => swap(open)).updateCallbackDone.then(focus);
       else { swap(open); focus(); }
     }
     const expander = (open) => icon(open ? "shrink" : "expand", open ? "Close the full monitor" : "Expand the monitor", () => toggle(!open));
     let big = expander(false);
     async function separate() {
-      const style = root.dataset.style, fx = root.dataset.fx, bg = getComputedStyle(root).getPropertyValue("--bg").trim();
+      const style = root.dataset.style, bg = getComputedStyle(root).getPropertyValue("--bg").trim();
       let native = false;
       try {
         const r = await fetch("api/monitor/window", { method: "POST", headers: { "Content-Type": "application/json" },
-                                                      body: JSON.stringify({ style, fx, background: bg }) });
+                                                      body: JSON.stringify({ style, background: bg }) });
         native = (await r.json()).native === true;
       } catch (e) {}
-      if (!native) window.open(`monitor?${new URLSearchParams({ window: "popup", style, fx })}`, "unsloth-monitor", "popup,width=980,height=640");
+      if (!native) window.open(`monitor?${new URLSearchParams({ window: "popup", style })}`, "unsloth-monitor", "popup,width=980,height=640");
       if (on) toggle(false);
     }
     tools.append(icon("window", "Open the monitor in its own window", separate), big);
     memory.append(tools);
     addEventListener("keydown", (e) => { if (e.key === "Escape" && on) toggle(false); });
-
-    // the bottom edge of the card sets its height, for styles with a scene
-    const grip = make("div", "mon-grip");
-    grip.tabIndex = 0;
-    grip.setAttribute("role", "separator");
-    grip.setAttribute("aria-orientation", "horizontal");
-    grip.setAttribute("aria-label", "Monitor height");
-    grip.title = "Drag to change the height. Double-click to reset.";
-    grip.setAttribute("aria-valuemin", LOW);
-    grip.setAttribute("aria-valuemax", HIGH);
-    const saved = () => Math.min(HIGH, Math.max(LOW, Number(store("unsloth-monitor-height")) || 0));
-    function height(px, keep) {
-      const v = Math.min(HIGH, Math.max(LOW, px));
-      extra(v);
-      grip.setAttribute("aria-valuenow", Math.round(v));
-      if (keep) store("unsloth-monitor-height", Math.round(v));
-      return v;
-    }
-    grip.onpointerdown = (e) => {
-      const from = e.clientY, was = saved();
-      grip.setPointerCapture(e.pointerId);
-      grip.onpointermove = (m) => height(was + m.clientY - from);
-      grip.onpointerup = grip.onpointercancel = (u) => { height(was + u.clientY - from, true); grip.onpointermove = grip.onpointerup = grip.onpointercancel = null; };
-    };
-    grip.ondblclick = () => height(0, true);
-    grip.onkeydown = (e) => {
-      const by = { ArrowDown: 20, ArrowUp: -20 }[e.key];
-      if (by) { e.preventDefault(); height(saved() + by, true); }
-    };
-    memory.append(grip);
-    height(saved());
     return;
   }
 
   // ---- In its own window ----
   const main = document.querySelector("main"), bar = make("div", "mon-bar"), drag = make("div", "mon-drag pywebview-drag-region", "Monitor");
-  const levels = window.panelFx.levels, fx = make("button", "ghost mon-btn mon-fx");
-  const name = () => { fx.textContent = `Effects: ${levels.find(([id]) => id === root.dataset.fx)[1]}`; };
-  fx.type = "button";
-  fx.title = "Full, Calm or Off";
-  fx.onclick = () => { window.panelFx.setLevel(levels[(levels.findIndex(([id]) => id === root.dataset.fx) + 1) % 3][0]); name(); };
-  name();
   const chartBtn = icon("charts", "Charts", () => { const show = !shell.classList.contains("charts"); charts(show); chartBtn.setAttribute("aria-pressed", String(show)); });
   const screen = () => (own ? api("fullscreen") : document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen());
-  bar.append(drag, fx, chartBtn);
+  bar.append(drag, chartBtn);
   if (own) bar.append(icon("minimize", "Minimise", () => api("minimize")));
   bar.append(icon("full", "Full screen", screen), icon("close", "Close", () => (own ? api("close") : window.close())));
   drag.ondblclick = screen;
@@ -329,7 +263,6 @@
   shell.classList.add("solo");
   shell.prepend(bar);
   if (own) edges(shell);
-  const wanted = store("unsloth-monitor-charts");
-  if (wanted === "1" || (wanted === null && getComputedStyle(root).getPropertyValue("--scene").trim() === "")) { shell.classList.add("charts"); chartBtn.setAttribute("aria-pressed", "true"); }
+  if (store("unsloth-monitor-charts") !== "0") { shell.classList.add("charts"); chartBtn.setAttribute("aria-pressed", "true"); }
   start();
 })();

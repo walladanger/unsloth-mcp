@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import pytest
@@ -128,12 +129,14 @@ def test_presets_from_config_and_choice(tmp_path: Path):
         load_config(p)
 
 
-def test_unsloth_panel_style_is_known():
-    from unsloth_mcp.panel import STATIC
-    from unsloth_mcp.styles import Library
-    assert all(Library().valid(s) for s in ("unsloth", "unsloth-light", "unsloth-dark"))
-    css = (STATIC / "panel.css").read_text(encoding="utf-8")
-    assert "[data-style^=unsloth]" in css and "#17b88b" in css
+def test_panel_is_unsloth_in_light_dark_or_system():
+    from unsloth_mcp.panel import _LOOKS, STATIC
+    page, look, css = ((STATIC / f).read_text(encoding="utf-8") for f in ("panel.html", "look.js", "panel.css"))
+    assert re.findall(r'name="look" value="([\w-]+)"', page) == ["unsloth-light", "unsloth-dark", "unsloth"]
+    assert all(f'"{x}"' in look for x in _LOOKS)
+    assert "[data-style=unsloth-light]" in css and "[data-style=unsloth-dark]" in css
+    fonts = re.findall(r"url\((fonts/[^)]+)\)", css)
+    assert fonts and all((STATIC / f).is_file() for f in fonts)
     assert not (STATIC / "brand").exists()  # Unsloth's logo is never shipped
 
 
