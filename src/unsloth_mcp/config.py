@@ -93,7 +93,7 @@ class McpConfig:
     port: int = 8765
     max_request_mb: int = 64
     autoload_on_start: bool = False
-    panel_style: str = "smolagent"  # control panel default; each browser can pick its own
+    panel_style: str = "unsloth"  # or unsloth-light, unsloth-dark; each browser can pick its own
     max_models: int = 3  # models loaded at once; each gets its own port from [engine] port up
     # status-light colour per GPU (nvidia-smi index): dim while a model loads there, lit when ready
     notifications: bool = True  # tray toasts when a model loads, is ready, fails or unloads

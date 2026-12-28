@@ -18,12 +18,11 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - needs a di
     ap = argparse.ArgumentParser(prog="unsloth-mcp-monitor")
     ap.add_argument("--base", default="http://127.0.0.1:8765")
     ap.add_argument("--style", default="")
-    ap.add_argument("--fx", default="full", choices=("full", "calm", "off"))
-    ap.add_argument("--background", default="#111316")
+    ap.add_argument("--background", default="#181818")
     args = ap.parse_args(argv)
     import webview
 
-    query = urlencode({"window": "1", "fx": args.fx, **({"style": args.style} if args.style else {})})
+    query = urlencode({"window": "1", **({"style": args.style} if args.style else {})})
     api = Api(SIZE)
     api._window = window = webview.create_window(
         "Unsloth monitor", f"{args.base.rstrip('/')}/monitor?{query}", js_api=api, frameless=True,

@@ -1,85 +1,12 @@
-/* Unsloth control panel.
-   Styles come from two of Warwick's design systems:
-   - SmolAgent (ui/app.css): graphite ground, white panels, marker orange #ff6a13 for the one
-     primary action; Barlow Semi Condensed headings, Barlow text, JetBrains Mono for names.
-   - Revline (app/lib/ui/core/tokens.dart, RevTokens presets): Garage, Telemetry,
-     Studio Day and Studio Night.
-   Every colour, radius and font below is a token; a style only swaps tokens. */
+/* Unsloth control panel, in Unsloth Studio's colours: its light theme, its dark theme, or whichever
+   the system uses. look.js sets data-style on <html>. */
 
-@font-face{font-family:"Barlow";font-weight:400;font-display:swap;src:url(fonts/barlow-latin-400-normal.woff2) format("woff2")}
-@font-face{font-family:"Barlow";font-weight:500;font-display:swap;src:url(fonts/barlow-latin-500-normal.woff2) format("woff2")}
-@font-face{font-family:"Barlow";font-weight:600;font-display:swap;src:url(fonts/barlow-latin-600-normal.woff2) format("woff2")}
-@font-face{font-family:"Barlow";font-weight:700;font-display:swap;src:url(fonts/barlow-latin-700-normal.woff2) format("woff2")}
-@font-face{font-family:"Barlow Semi Condensed";font-weight:600;font-display:swap;src:url(fonts/barlow-semi-condensed-latin-600-normal.woff2) format("woff2")}
-@font-face{font-family:"Barlow Semi Condensed";font-weight:700;font-display:swap;src:url(fonts/barlow-semi-condensed-latin-700-normal.woff2) format("woff2")}
 @font-face{font-family:"JetBrains Mono";font-weight:400;font-display:swap;src:url(fonts/jetbrains-mono-latin-400-normal.woff2) format("woff2")}
 @font-face{font-family:"Inter";font-weight:100 900;font-display:swap;src:url(fonts/inter-latin-wght-normal.woff2) format("woff2")}
-@font-face{font-family:"DM Sans";font-weight:100 1000;font-display:swap;src:url(fonts/DMSans.ttf) format("truetype")}
-
-/* ---- SmolAgent (default; follows the system light/dark setting) ---- */
-:root,[data-style=smolagent]{
-  color-scheme:light dark;
-  --bg:light-dark(#e9ebee,#111316); --panel:light-dark(#ffffff,#1a1d21); --panel2:light-dark(#f4f5f7,#21252a);
-  --line:light-dark(#d5d9de,#2f343a); --ink:light-dark(#14171b,#e9ebee); --mute:light-dark(#566069,#9ba4ae);
-  --acc:#ff6a13; --acc-ink:light-dark(#b84300,#ff8b4a); --on-acc:#1f0c00;
-  --pri-bg:var(--acc); --pri-ink:var(--on-acc); --fill:var(--acc); --sel:var(--acc); --sel-bg:light-dark(#fff1e8,#2c1e14);
-  --ok:light-dark(#11743f,#45d18f); --ok-bg:light-dark(#e3f4ea,#17301f);
-  --bad:light-dark(#b42318,#ff7468); --bad-bg:light-dark(#fde8e6,#3a1714);
-  --warn:light-dark(#8a5a00,#f2b84b); --warn-bg:light-dark(#fbf0d9,#33280f);
-  --r:12px; --r-sm:8px; --bw:1px;
-  --font:Barlow,system-ui,sans-serif; --head:"Barlow Semi Condensed",Barlow,sans-serif;
-  --mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
-  --lbl-tt:none; --lbl-ls:0; --lbl-fw:600; --lbl-ff:var(--font); --lbl-size:13px;
-  --bg-image:none;
-}
-[data-style=smolagent-light]{color-scheme:light}
-[data-style=smolagent-dark]{color-scheme:dark}
-[data-style=smolagent-light],[data-style=smolagent-dark]{
-  --bg:light-dark(#e9ebee,#111316); --panel:light-dark(#ffffff,#1a1d21); --panel2:light-dark(#f4f5f7,#21252a);
-  --line:light-dark(#d5d9de,#2f343a); --ink:light-dark(#14171b,#e9ebee); --mute:light-dark(#566069,#9ba4ae);
-  --acc-ink:light-dark(#b84300,#ff8b4a); --sel-bg:light-dark(#fff1e8,#2c1e14);
-  --ok:light-dark(#11743f,#45d18f); --ok-bg:light-dark(#e3f4ea,#17301f);
-  --bad:light-dark(#b42318,#ff7468); --bad-bg:light-dark(#fde8e6,#3a1714);
-  --warn:light-dark(#8a5a00,#f2b84b); --warn-bg:light-dark(#fbf0d9,#33280f);
-}
-
-/* ---- Revline presets (colours copied from RevTokens) ---- */
-[data-style^=revline]{
-  --ok-bg:color-mix(in srgb,var(--ok) 16%,var(--panel)); --bad-bg:color-mix(in srgb,var(--bad) 16%,var(--panel));
-  --warn-bg:color-mix(in srgb,var(--warn) 16%,var(--panel)); --sel-bg:color-mix(in srgb,var(--sel) 14%,var(--panel));
-  --acc-ink:var(--sel); --on-acc:var(--bg); --pri-bg:var(--acc); --pri-ink:var(--bg); --fill:var(--acc); --sel:var(--acc);
-  --font:system-ui,"Segoe UI",Roboto,sans-serif; --head:var(--font); --mono:ui-monospace,Consolas,monospace;
-  --lbl-tt:none; --lbl-ls:.1px; --lbl-fw:500; --lbl-ff:var(--font); --lbl-size:13px;
-}
-/* Garage: flat dark, sky-blue gauges, roomy cards */
-[data-style=revline-garage]{color-scheme:dark;
-  --bg:#0E1116; --panel:#161A21; --panel2:#1E232C; --line:#2A303B; --ink:#E8ECF2; --mute:#8B95A5;
-  --acc:#38BDF8; --ok:#34D399; --warn:#FBBF24; --bad:#F87171; --r:20px; --r-sm:12px; --bw:0px;
-  --bg-image:none;
-}
-/* Telemetry: race-console black, uppercase mono labels, LED green */
-[data-style=revline-telemetry]{color-scheme:dark;
-  --bg:#0A0C0F; --panel:#12151A; --panel2:#1A1E25; --line:#2B313B; --ink:#E6E9EE; --mute:#8A93A0;
-  --acc:#22E07A; --ok:#22E07A; --warn:#F5B700; --bad:#E5484D; --r:10px; --r-sm:6px; --bw:1px;
-  --lbl-tt:uppercase; --lbl-ls:1.1px; --lbl-fw:700; --lbl-ff:var(--mono); --lbl-size:11.5px;
-  --head:var(--mono);
-}
-/* Studio Day / Night: neutral greys, blue only for selection, DM Sans */
-[data-style=revline-studio-day]{color-scheme:light;
-  --bg:#F7F8FA; --panel:#FFFFFF; --panel2:#E6E9ED; --line:#E1E4E9; --ink:#1A1D21; --mute:#5B6573;
-  --acc:#3D434B; --sel:#0B5CB8; --ok:#3D434B; --warn:#6B7280; --bad:#B3261E; --r:8px; --r-sm:6px; --bw:1px;
-  --pri-bg:#E6E9ED; --pri-ink:#1A1D21; --fill:#3D434B; --acc-ink:#0B5CB8;
-  --font:"DM Sans",system-ui,sans-serif; --head:var(--font);
-}
-[data-style=revline-studio-night]{color-scheme:dark;
-  --bg:#121417; --panel:#1A1D21; --panel2:#272B31; --line:#2D3239; --ink:#E6E9ED; --mute:#9AA3AF;
-  --acc:#C9CED6; --sel:#4A90E2; --ok:#C9CED6; --warn:#8B95A1; --bad:#F0645A; --r:8px; --r-sm:6px; --bw:1px;
-  --pri-bg:#272B31; --pri-ink:#E6E9ED; --fill:#C9CED6; --acc-ink:#4A90E2;
-  --font:"DM Sans",system-ui,sans-serif; --head:var(--font);
-}
 
 /* ---- Unsloth (values from Unsloth Studio's light and dark themes; Inter for text) ---- */
-[data-style^=unsloth]{
+:root{
+  color-scheme:light dark;
   --bg:light-dark(#fefefd,#181818); --panel:light-dark(#ffffff,#272727); --panel2:light-dark(#f2f2f2,#303030);
   --line:light-dark(#e5e5e5,#3a3a3a); --ink:light-dark(#0f1114,#fcfcfc); --mute:light-dark(#737373,#b0b0b0);
   --acc:#17b88b; --acc-ink:light-dark(#0f8a67,#3fd3a8); --on-acc:#ffffff;
@@ -89,22 +16,16 @@
   --bad:light-dark(#ce4035,#ed716a); --bad-bg:light-dark(#fbe9e7,#3a2220);
   --warn:light-dark(#b87f02,#f2b84b); --warn-bg:light-dark(#fbf1dc,#3a2f17);
   --r:12px; --r-sm:8px; --bw:1px;
-  --font:Inter,system-ui,"Segoe UI",sans-serif; --head:var(--font);
+  --font:Inter,system-ui,"Segoe UI",sans-serif;
   --mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
-  --lbl-tt:none; --lbl-ls:0; --lbl-fw:500; --lbl-ff:var(--font); --lbl-size:13px;
-  --bg-image:none;
 }
-[data-style=unsloth]{color-scheme:light dark}
 [data-style=unsloth-light]{color-scheme:light}
 [data-style=unsloth-dark]{color-scheme:dark}
-[data-style^=unsloth] h1,[data-style^=unsloth] h2,[data-style^=unsloth] h3{font-weight:600;letter-spacing:-.02em}
-[data-style^=unsloth] .card{box-shadow:0 1px 2px rgba(0,0,0,.04)}
-[data-style^=unsloth] .pri:hover{background:#14a57c;border-color:#14a57c}
 
-/* ---- Components (SmolAgent's shapes, driven by the tokens) ---- */
+/* ---- Components ---- */
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--font)}
-h1,h2,h3{font-family:var(--head);font-weight:700;margin:0;letter-spacing:-.01em;line-height:1.15}
+h1,h2,h3{font-weight:600;margin:0;letter-spacing:-.02em;line-height:1.15}
 code,.mono{font:13px/1.4 var(--mono)}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer;border:1px solid var(--line);background:var(--panel2);border-radius:var(--r-sm);padding:8px 12px;min-height:38px}
@@ -112,6 +33,7 @@ button:hover{border-color:var(--mute)}
 button:disabled{opacity:.5;cursor:default}
 :focus-visible{outline:2px solid var(--sel);outline-offset:2px}
 .pri{background:var(--pri-bg);color:var(--pri-ink);border-color:var(--pri-bg);font-weight:600}
+.pri:hover{background:#14a57c;border-color:#14a57c}
 .ghost{background:transparent;border-color:transparent}
 .ghost:hover{background:var(--panel2);border-color:var(--line)}
 input,select{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-sm);padding:8px 10px;font-size:15px;min-height:40px;width:100%}
@@ -119,19 +41,17 @@ input:focus,select:focus{border-color:var(--sel)}
 .ic{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:-4px}
 
 .top{display:flex;align-items:center;gap:10px;padding:10px max(16px,2vw);background:var(--panel);border-bottom:var(--bw) solid var(--line);flex-wrap:wrap;position:sticky;top:0;z-index:5}
-.brand{display:flex;align-items:center;gap:8px;font:700 19px var(--head)}
+.brand{display:flex;align-items:center;gap:8px;font:700 19px var(--font)}
 .brand .ic{color:var(--acc);width:22px;height:22px}
 .brand .logo{display:none;height:30px;width:auto}
 /* with the logo fetched: logo image; without it: the green chip icon and an "unsloth" word */
-.has-unsloth-logo[data-style^=unsloth] .brand .ic{display:none}
+.has-unsloth-logo .brand .ic{display:none}
 .has-unsloth-logo[data-style=unsloth-dark] .brand .logo.on-dark,.has-unsloth-logo[data-style=unsloth-light] .brand .logo.on-light{display:block}
 @media(prefers-color-scheme:dark){.has-unsloth-logo[data-style=unsloth] .brand .logo.on-dark{display:block}}
 @media(prefers-color-scheme:light){.has-unsloth-logo[data-style=unsloth] .brand .logo.on-light{display:block}}
-.brand .name-u .word{color:var(--ink);font-weight:700;font-size:19px;margin-right:4px}
-.has-unsloth-logo .brand .name-u .word{display:none}
-.brand .name-u{display:none}
-[data-style^=unsloth] .brand .name{display:none}
-[data-style^=unsloth] .brand .name-u{display:inline;font-weight:500;color:var(--mute);font-size:16px}
+.brand .name{font-weight:500;color:var(--mute);font-size:16px}
+.brand .word{color:var(--ink);font-weight:700;font-size:19px;margin-right:4px}
+.has-unsloth-logo .brand .word{display:none}
 .pill{display:flex;align-items:center;gap:8px;margin-left:auto;background:var(--panel2);border-radius:99px;padding:6px 14px;min-height:36px;font-size:14px}
 .dot{width:14px;height:14px;border-radius:50%;background:var(--mute);flex:none}
 .dot.ok{background:var(--ok)} .dot.bad{background:var(--bad)}
@@ -150,19 +70,22 @@ input:focus,select:focus{border-color:var(--sel)}
 .dot.gpus>i{display:block}
 .inst h3 .dot{display:inline-block;margin-right:10px;vertical-align:middle}
 @media(prefers-reduced-motion:reduce){.dot.gpu{transition:none}}
-.stylepick{display:flex;align-items:center;gap:2px}
-.stylepick button{min-height:36px;padding:4px 6px;font-size:14px;line-height:1}
-#styleOpen{padding:4px 12px}
+/* Light, Dark, System */
+.look{display:flex;padding:3px;border-radius:99px;background:var(--panel2)}
+.look label{position:relative;padding:5px 12px;border-radius:99px;font-size:14px;line-height:20px;color:var(--mute);cursor:pointer}
+.look label:hover{color:var(--ink)}
+.look input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.look label:has(:checked){background:light-dark(#ffffff,#4a4a4a);color:var(--ink);box-shadow:0 1px 3px rgb(0 0 0/.2)}
+.look label:has(:focus-visible){outline:2px solid var(--sel);outline-offset:1px}
+@media(forced-colors:active){.look label:has(:checked){outline:2px solid}}
 
 main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;padding:16px max(16px,2vw) 32px;align-items:start}
 .col{display:flex;flex-direction:column;gap:16px}
 @media(max-width:1100px){main{grid-template-columns:repeat(2,minmax(0,1fr))}.col:last-child{grid-column:1/-1}}
 @media(max-width:720px){main{grid-template-columns:minmax(0,1fr)}}
-.card{background:var(--panel);border:var(--bw) solid var(--line);border-radius:var(--r);padding:16px}
+.card{background:var(--panel);border:var(--bw) solid var(--line);border-radius:var(--r);padding:16px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
 .card > h2{font-size:18px;margin-bottom:12px}
-[data-style=revline-telemetry] .card > h2,.lbl{font:var(--lbl-fw) var(--lbl-size)/1.3 var(--lbl-ff);text-transform:var(--lbl-tt);letter-spacing:var(--lbl-ls);color:var(--mute)}
-[data-style=revline-telemetry] .card > h2{margin-bottom:14px}
-.lbl{display:block;margin:12px 0 5px}
+.lbl{display:block;margin:12px 0 5px;font:500 13px/1.3 var(--font);color:var(--mute)}
 .muted{color:var(--mute)}
 .small{font-size:13px}
 
@@ -172,9 +95,6 @@ main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;padding
 .prog{height:8px;background:var(--panel2);border-radius:4px;margin-top:5px;overflow:hidden}
 .prog i{display:block;height:100%;background:var(--fill);border-radius:4px;transition:width .25s}
 .prog.hot i{background:var(--bad)}
-[data-style=revline-telemetry] .prog{height:10px;border-radius:2px;background:repeating-linear-gradient(90deg,var(--panel2) 0 9px,var(--bg) 9px 11px)}
-[data-style=revline-telemetry] .prog i{border-radius:0;background:repeating-linear-gradient(90deg,var(--fill) 0 9px,transparent 9px 11px)}
-[data-style=revline-garage] .prog i,[data-style^=revline-studio] .prog i{box-shadow:0 0 10px color-mix(in srgb,var(--fill) 55%,transparent)}
 
 .tag{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:6px;background:var(--panel2);color:var(--ink);white-space:nowrap}
 p.tag{white-space:normal}  /* a sentence, not a chip: wrap inside its card */
@@ -185,7 +105,6 @@ p.tag{white-space:normal}  /* a sentence, not a chip: wrap inside its card */
 .note.warn{background:var(--warn-bg);color:var(--warn);font-size:12px;font-weight:600;padding:6px 10px;border-radius:6px;white-space:normal}
 
 .inst{border:var(--bw) solid var(--line);background:var(--panel2);border-radius:calc(var(--r) - 4px);padding:12px;margin-bottom:10px}
-[data-style=revline-garage] .inst{border:0}
 .inst .head{display:flex;align-items:center;gap:8px;margin-bottom:4px}
 .inst .head h3{font-size:17px}
 .inst .head .tag{margin-left:auto}
@@ -200,7 +119,6 @@ p.tag{white-space:normal}  /* a sentence, not a chip: wrap inside its card */
 #msg{min-height:20px;margin-top:10px;font-size:14px}
 
 .preset{border:var(--bw) solid var(--line);border-radius:calc(var(--r) - 4px);padding:10px 12px;margin-bottom:8px;background:var(--panel)}
-[data-style=revline-garage] .preset{background:var(--panel2);border:0}
 .preset.pick{border:2px solid var(--sel);background:var(--sel-bg)}
 .preset .head{display:flex;align-items:center;gap:8px}
 .preset .head h3{font-size:16px}
@@ -252,6 +170,7 @@ button.link{background:none;border:0;padding:0;min-height:0;color:var(--acc-ink,
 input[type=checkbox],input[type=radio]{width:13px;height:13px;min-height:0;padding:0;margin:0 6px 0 0;vertical-align:middle;accent-color:var(--acc)}
 
 /* online models, downloads and speed results */
+#onlineForm{display:flex;gap:8px}
 #onlineForm input{flex:1;min-width:0}
 .repo-list{display:flex;flex-direction:column;gap:2px;margin:8px 0;max-height:16rem;overflow:auto}
 .repo-list button{display:flex;justify-content:space-between;gap:8px;text-align:left;min-height:30px;padding:4px 10px;font-size:14px;background:transparent;border:1px solid transparent}
@@ -306,100 +225,27 @@ table.grid .nowrap{white-space:nowrap}
 .save-row{display:flex;gap:8px;margin-top:8px}
 .save-row button{flex:none}
 .sample{white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;margin:8px 0;padding:10px;font-size:12px;background:var(--panel2);border:1px solid var(--line);border-radius:var(--r-sm)}
-/* a style with --layout:bridge gets the GPU gauges full width above the columns */
-#memory.bridge{grid-column:1/-1}
-:where(#memory.bridge #mem){display:flex;flex-wrap:wrap;gap:16px}
-.bridge .meter{flex:1 1 230px;margin:0}
-.bridge .facts{flex:1 0 100%;margin:0}
-
-/* Panel style drawer: the panel stays in view while you flick through */
-.styles{position:fixed;z-index:20;inset:0 0 0 auto;width:min(400px,100vw);overflow:auto;padding:16px;
-  background:var(--panel);color:var(--ink);border-left:1px solid var(--line);box-shadow:-24px 0 60px -20px rgb(0 0 0/.45)}
-.styles[hidden]{display:none}
-.styles-top{display:flex;align-items:center;justify-content:space-between}
-.styles-top h2{font-size:18px}
-.styles-now{display:grid;gap:2px;margin:10px 0 16px}
-.styles-step{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
-.styles-step button{padding:4px 8px;flex:none}
-.styles-now strong{font:700 22px/1.2 var(--head);text-align:center}
-.styles-modes{display:flex;gap:6px;margin-top:8px}
-.styles-modes[hidden]{display:none}
-.styles-modes button{min-height:32px;padding:4px 12px;font-size:13px}
-.styles-modes button[aria-checked=true]{border-color:var(--sel);background:var(--sel-bg);font-weight:600}
-.styles h3{font-size:14px;margin:18px 0 8px;color:var(--mute)}
-.style-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.style-item{position:relative}
-.style-pick{display:block;width:100%;padding:0;border:0;background:none;text-align:left;font:500 13px/1.3 var(--font);color:var(--ink)}
-.style-pick .cap{display:block;padding:6px 2px 0}
-.style-pick[aria-pressed=true] .thumb{outline:3px solid var(--sel);outline-offset:2px}
-.style-rm{position:absolute;right:6px;top:6px;min-height:26px;padding:2px 8px;font-size:12px}
-/* the thumbnail sets the style's own variables on itself */
-.thumb{display:grid;gap:6px;height:104px;padding:9px;overflow:hidden;border-radius:10px;background:var(--bg);color:var(--ink);border:1px solid var(--line)}
-.thumb .t-card{background:var(--panel);border:var(--bw) solid var(--line);border-radius:min(var(--r),12px);padding:8px 9px;display:grid;gap:7px;align-content:start}
-.thumb b{font:700 15px/1 var(--head);color:var(--ink)}
-.thumb i{display:block;height:5px;border-radius:3px;background:linear-gradient(90deg,var(--fill) 62%,var(--panel2) 0)}
-.thumb .t-row{display:flex;gap:6px;align-items:center}
-.thumb .t-btn{width:44px;height:15px;border-radius:min(var(--r-sm),8px);background:var(--pri-bg)}
-.thumb .t-line{flex:1;height:4px;border-radius:2px;background:var(--mute);opacity:.6}
-.styles-add{margin-top:20px;padding-top:16px;border-top:1px solid var(--line)}
-
-/* ---- Tabs, motion and scenes, for styles with --tabs:on or --scene (fx.js) ---- */
-@property --pct{syntax:"<integer>";inherits:true;initial-value:0}  /* so gauges and their numbers can glide */
-[data-fx=full] .tabbed .meter{transition:--pct .9s cubic-bezier(.2,.8,.2,1)}
-[data-fx=full] .tabbed .prog i{transition-duration:.9s}
-main.tabbed{display:flex;flex-wrap:wrap}
-.tabbed .col{display:contents}
-.tabbed .card{flex:1 1 360px}
-.tabbed #memory.bridge,#tabs{flex:0 0 100%}
-.tabbed .card.off-tab{display:none!important}
-#tabs{display:flex}
-.tab-set{position:relative;flex:1 1 auto;display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
-#tabs button{position:relative;flex:none;background:none;border-color:transparent;box-shadow:none;color:var(--mute);font-weight:600;padding:8px 16px;min-height:44px}
-#tabs button:hover{color:var(--ink)}
-#tabs button[aria-current]{color:var(--ink)}
-#tabs button[aria-current]::after{content:"";position:absolute;inset:0;border:2px solid transparent}  /* seen in forced colours */
-.tab-mark{position:absolute;left:0;bottom:0;width:var(--mark-w,0);height:3px;background:var(--acc);transform:translateX(var(--mark-x,0))}
-[data-fx=full] .tab-mark{transition:transform .38s cubic-bezier(.3,1.3,.5,1),width .38s cubic-bezier(.3,1.3,.5,1)}
-/* two columns inside the wide single-card tab */
-.tabbed #online{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:0 28px;align-items:start}
-.tabbed #online>:is(h2,#onlineHelp,#onlineForm,#dl){grid-column:1/-1}
-.tabbed #online .repo-list{max-height:26rem}
 .repo-list button{flex:none}
-@media(max-width:900px){.tabbed #online{grid-template-columns:minmax(0,1fr)}}
-.tabbed #online .row2{display:flex;gap:8px}
-
-#memory:has(>#scene){position:relative}
-#scene{position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
-/* a style without its own opening gets this one */
-[data-fx=full] .opening{animation:opening .4s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i)*50ms)}
-@keyframes opening{from{opacity:0;transform:translateX(calc(var(--dir)*40px))}}
-.press{position:fixed;z-index:30;width:0;height:0;pointer-events:none}
-.press::before{content:"";position:absolute;inset:-60px;border-radius:50%;border:2px solid var(--acc);animation:press .5s ease-out both}
-.press.big::before{inset:-140px}
-@keyframes press{from{transform:scale(0);opacity:.9}to{transform:none;opacity:0}}
-
-/* changing style: the new one opens as a circle from the pressed button */
-[data-fx=full]::view-transition-old(root){animation:none}
-[data-fx=full]::view-transition-new(root){animation:style-open .75s cubic-bezier(.65,0,.2,1) both;mix-blend-mode:normal}
-@keyframes style-open{from{clip-path:circle(0 at var(--from-x) var(--from-y))}to{clip-path:circle(150vmax at var(--from-x) var(--from-y))}}
+@media(prefers-reduced-motion:no-preference){
+  /* the expanded monitor opens as a circle from its button */
+  ::view-transition-old(root){animation:none}
+  ::view-transition-new(root){animation:open .75s cubic-bezier(.65,0,.2,1) both;mix-blend-mode:normal}
+  .mon .prog i{transition-duration:.9s}
+}
+@keyframes open{from{clip-path:circle(0 at var(--from-x) var(--from-y))}to{clip-path:circle(150vmax at var(--from-x) var(--from-y))}}
 
 /* ---- The monitor (monitor.js): the Memory card, expanded or in a window of its own ---- */
 #memory{position:relative}
 .mon-tools{position:absolute;z-index:2;top:8px;right:8px;display:flex;gap:2px}
 button.mon-btn{min-height:32px;min-width:32px;padding:4px 6px;line-height:1;background:transparent;box-shadow:none;border-color:transparent;color:inherit;opacity:.7}
 button.mon-btn:is(:hover,:focus-visible,[aria-pressed=true]){opacity:1;background:color-mix(in srgb,currentColor 14%,transparent)}
-.mon-grip{display:none}
-.has-scene #memory.bridge .mon-grip{display:block;position:absolute;z-index:2;left:50%;bottom:-7px;width:120px;height:18px;margin-left:-60px;cursor:ns-resize;touch-action:none}
-.mon-grip::before{content:"";position:absolute;inset:7px 30px;border-radius:2px;background:currentColor;opacity:.4}
-.mon-grip:is(:hover,:focus-visible)::before{opacity:.95}
 .mon{position:fixed;inset:0;z-index:15;isolation:isolate;overflow:auto;background:var(--bg);color:var(--ink);padding:18px max(18px,2vw)}
 .mon{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,currentColor 35%,transparent) transparent}
-.mon .mon-grip{display:none!important}
 .mon #memory{margin:0}
+.mon #mem{display:flex;flex-wrap:wrap;gap:16px}
+.mon .meter{flex:1 1 230px;margin:0}
 .mon #memory .val{white-space:nowrap}
 .mon #memory #mem .facts{display:none}
-[data-fx=full] .mon .meter{transition:--pct .9s cubic-bezier(.2,.8,.2,1)}
-[data-fx=full] .mon .prog i{transition-duration:.9s}
 .mon-stats{font-size:13px;font-variant-numeric:tabular-nums;opacity:.85;min-height:1.5em;margin-top:2px}
 .meter.unknown{opacity:.55}
 .mon-note{margin:0}
@@ -414,8 +260,7 @@ button.mon-btn:is(:hover,:focus-visible,[aria-pressed=true]){opacity:1;backgroun
 /* the window without a frame: a quiet bar that comes forward under the pointer */
 .mon.solo{padding:44px 16px 14px}
 .mon-bar{position:fixed;z-index:5;inset:0 0 auto;height:38px;display:flex;align-items:center;gap:2px;padding:0 6px 0 0;color:var(--ink)}
-.mon-drag{flex:1;align-self:stretch;display:flex;align-items:center;padding-left:18px;font:600 14px var(--head);cursor:default;user-select:none;-webkit-user-select:none}
-button.mon-fx{padding:4px 10px;font-size:13px}
+.mon-drag{flex:1;align-self:stretch;display:flex;align-items:center;padding-left:18px;font:600 14px var(--font);cursor:default;user-select:none;-webkit-user-select:none}
 .mon-edge{position:fixed;z-index:6;touch-action:none}
 .mon-edge:is(.n,.s){left:12px;right:12px;height:6px;cursor:ns-resize}
 .mon-edge:is(.e,.w){top:12px;bottom:12px;width:6px;cursor:ew-resize}
@@ -430,4 +275,4 @@ button.mon-fx{padding:4px 10px;font-size:13px}
 .win-btns{position:absolute;top:10px;right:8px;display:flex;gap:2px}
 .win-btns button.mon-btn{min-width:40px;min-height:36px}
 .win-btns button.mon-btn:last-child:is(:hover,:focus-visible){background:#c42b1c;color:#fff}
-[data-app] :is(.mon,.styles){top:var(--bar,58px)}
+[data-app] .mon{top:var(--bar,58px)}

@@ -1,8 +1,8 @@
-"""Unsloth's logo for the Unsloth panel styles and tray icon, fetched onto this PC on request.
+"""Unsloth's logo for the control panel and tray icon, fetched onto this PC on request.
 
 The logo is Unsloth AI's trademark, so it is not shipped with unsloth-mcp. Running
 `unsloth-mcp get-unsloth-logo` downloads it from Unsloth's public GitHub repository into
-~/.unsloth-mcp/brand/unsloth/ for local use. Without it, the Unsloth styles show a text label
+~/.unsloth-mcp/brand/unsloth/ for local use. Without it, the panel shows a text label
 and the tray shows its plain status icon.
 """
 
@@ -52,6 +52,6 @@ def fetch(source: str = SOURCE) -> list[Path]:
             saved.append(target)
     (dest / "README.txt").write_text(
         "Unsloth AI's logo, downloaded from github.com/unslothai/unsloth for local use by "
-        "unsloth-mcp's Unsloth styles. It is Unsloth's trademark; do not redistribute it.\n",
+        "unsloth-mcp's panel and tray icon. It is Unsloth's trademark; do not redistribute it.\n",
         encoding="utf-8")
     return saved

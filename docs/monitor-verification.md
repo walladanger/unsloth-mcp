@@ -32,8 +32,8 @@ source (`gpu_source`), how long the read took (`gpu_read_ms`), the span CPU use 
 ## Before starting
 
 - Use the release build of the branch, with `pip install ".[monitor]"`. Write down the commit, the
-  Windows build, the NVIDIA driver, the versions of `pywebview` and `nvidia-ml-py`, and the style and
-  Effects setting.
+  Windows build, the NVIDIA driver, the versions of `pywebview` and `nvidia-ml-py`, and whether
+  the panel is light or dark.
 - Close other GPU programs. Leave the displays on the display card as usual. Do not change clocks or limits.
 - Let the PC sit for 10 minutes so temperatures settle. Write down the room temperature.
 - Reference tools: `nvidia-smi` (driver), Performance Monitor's `Processor Information(_Total)\% Processor
@@ -70,9 +70,9 @@ Two cards of the same model are easy to swap.
 1. Compare index, name, total memory and PCI address in `nvidia-smi -L` and
    `nvidia-smi --query-gpu=index,name,pci.bus_id,memory.total --format=csv`.
 2. Load a small model on one card only, then on the next. Only that card's gauge may rise, in its own
-   colour, in all six styles.
+   colour, in light and in dark.
 
-Pass: every card is right in every style. Any swap is a failure that blocks release.
+Pass: every card is right in both. Any swap is a failure that blocks release.
 
 ### 3. Steady points
 Hold each state for 5 minutes. Drop the first 2 minutes. Record the monitor and the references once a
@@ -102,12 +102,10 @@ monitor's.
 - Peaks shorter than a second can be missed. That is expected, and is written in the results.
 
 ### 5. Does the screen show what was read?
-For 100 readings, compare the `/api/monitor` answer with the text on screen, in every style, in the
+For 100 readings, compare the `/api/monitor` answer with the text on screen, in light and dark, in the
 panel, expanded and in the window.
 - Numbers match after rounding: whole % and °C and W, one decimal for GB (1 GB = 1024 MiB here).
-- The gauge's length is within 1% of the number beside it once it has stopped moving. In Thermal the
-  gauge is a ball of fire whose surface moves, so check there that a higher reading is bigger and hotter
-  when averaged over 10 s, at 0, 25, 50, 75 and 100%, and that an unknown reading has no ball.
+- The gauge's length is within 1% of the number beside it once it has stopped moving.
 - `seq` only goes up. Lines in the chart have no invented points.
 
 ### 6. Faults
@@ -142,23 +140,22 @@ from the driver or Windows and has nothing to adjust: a mismatch there is a bug 
    new driver.
 
 ### 8. What watching costs
-Ten minutes each, idle PC, in this order and then in reverse: nothing open; window with Effects Off,
-Calm, Full; the same Full window minimised. Use Task Manager's process view for the server, the window and
+Ten minutes each, idle PC, in this order and then in reverse: nothing open; the
+monitor window; the same window minimised. Use Task Manager's process view for the server, the window and
 its WebView2 processes, and `nvidia-smi` for the display card.
 
-| Cost over "nothing open" | Off | Calm | Full | Minimised |
-|---|---|---|---|---|
-| CPU, whole PC | 1% | 1% | 2% | 0.5% |
-| RAM, window and its helpers | 350 MB | 400 MB | 450 MB | 450 MB |
-| Memory on the display card | 150 MB | 250 MB | 300 MB | 300 MB |
-| Load on the display card | 2 points | 3 points | 10 points | 1 point |
+| Cost over "nothing open" | Open | Minimised |
+|---|---|---|
+| CPU, whole PC | 1% | 0.5% |
+| RAM, window and its helpers | 350 MB | 350 MB |
+| Memory on the display card | 150 MB | 150 MB |
+| Load on the display card | 2 points | 1 point |
 
-Then compare tokens per second for one fixed prompt, 10 runs with the window closed and 10 with it on Full, in mixed
-order. Pass: less than 2% slower. If a budget is missed, lower the frame rate in `static/scenes.js`
-first (it is 20 a second in the monitor, 30 while something moves).
+Then compare tokens per second for one fixed prompt, 10 runs with the window closed and 10 with it open, in mixed
+order. Pass: less than 2% slower. If a budget is missed, read less often in `static/monitor.js`.
 
 ### 9. Long run
-Leave the Full window open for 8 hours of normal work. Pass: its memory grows by less than 50 MB after the
+Leave the window open for 8 hours of normal work. Pass: its memory grows by less than 50 MB after the
 first hour, no gap longer than 5 s, the time of the last reading is never behind the clock by more than 5 s.
 
 ## Recording results
@@ -188,7 +185,7 @@ and without it.
 - **Ready**: steps 2 to 6 pass, 8 is within budget, 9 passes. Step 7 may be left out if the readme says that power
   is the driver's own figure.
 - **Fix first**: any wrong card, any unknown shown as a number, any bias outside tolerance.
-- **Run again** after a change to `telemetry.py`, `static/monitor.js`, `static/scenes.js`, a new driver
+- **Run again** after a change to `telemetry.py`, `static/monitor.js`, a new driver
   branch or a new card. Steps 2, 3 and 5 are enough for a new driver.
 
 About half a day at the PC, plus the 8-hour run. The recorder for steps 3 to 5 and 8 is not written

@@ -30,7 +30,7 @@ SIZE = Size("app_window.json", 420, 420, 1360, 880)
 
 # Shown until the server answers. The page cannot be used yet, but the window can be moved and closed.
 _WAIT = """<!DOCTYPE html><html lang="en"><meta charset="utf-8"><title>Unsloth control</title><style>
-html{height:100%;background:#111316;color:#e8eaed;font:16px/1.5 "Segoe UI",sans-serif}
+html{height:100%;background:#181818;color:#e8eaed;font:16px/1.5 "Segoe UI",sans-serif}
 body{margin:0;height:100%;display:grid;place-items:center}
 .pywebview-drag-region{position:fixed;inset:0 60px auto 0;height:48px}
 p{max-width:34em;padding:0 24px;text-align:center}
@@ -106,7 +106,7 @@ def show(ctl: TrayController, config_path: str | None = None, then: Any = None) 
     api._window = window = webview.create_window(
         TITLE, url if up else None, html=None if up else _WAIT.replace("MESSAGE", "Starting unsloth-mcp…"),
         js_api=api, frameless=True, easy_drag=False, text_select=True, zoomable=True,
-        min_size=(SIZE.min_w, SIZE.min_h), background_color="#111316", **SIZE.load())
+        min_size=(SIZE.min_w, SIZE.min_h), background_color="#181818", **SIZE.load())
     park_when_minimised(window)
 
     def ready() -> None:
@@ -119,7 +119,7 @@ def show(ctl: TrayController, config_path: str | None = None, then: Any = None) 
         if then:
             then(window)
 
-    # kept between runs, so the panel remembers the style and tab you picked
+    # kept between runs, so the panel remembers light or dark
     webview.start(ready, private_mode=False, storage_path=str(Path.home() / ".unsloth-mcp" / "app_window"),
                   icon=str(ICON))
     return 0

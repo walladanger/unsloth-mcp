@@ -1,8 +1,0 @@
-{
- "id": "thermal",
- "name": "Thermal",
- "blurb": "A heat camera view: the fuller a card gets, the hotter it glows.",
- "layout": "bridge",
- "tabs": true,
- "scene": "heat"
-}

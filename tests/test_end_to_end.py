@@ -64,7 +64,7 @@ dirs = [{q(str(models))}]
 [mcp]
 max_models = 2
 port = {mport}
-panel_style = "revline-telemetry"
+panel_style = "thermal"
 [presets.full]
 description = "512K"
 min_free_vram_gb = 46
@@ -304,11 +304,11 @@ def test_control_panel(server):
     assert report.json()["events"][-1]["event"] == "panel.open"
     assert httpx.get(base + "/api/diagnostics", headers={"Origin": "https://example.org"}).status_code == 403
     assert page.status_code == 200 and "Unsloth control panel" in page.text
-    assert 'data-style="revline-telemetry"' in page.text  # [mcp] panel_style
+    assert 'data-style="unsloth"' in page.text  # the config names a look that is gone
     css = httpx.get(base + "/static/panel.css")
-    assert css.status_code == 200 and "revline-studio-night" in css.text
+    assert css.status_code == 200 and "unsloth-dark" in css.text
     assert httpx.get(base + "/static/panel.js").status_code == 200
-    font = httpx.get(base + "/static/fonts/barlow-latin-400-normal.woff2")
+    font = httpx.get(base + "/static/fonts/inter-latin-wght-normal.woff2")
     assert font.status_code == 200 and font.headers["content-type"] == "font/woff2"
     logo = httpx.get(base + "/brand/unsloth/sticker-96.png")
     assert logo.status_code == 200 and logo.headers["content-type"] == "image/png"
