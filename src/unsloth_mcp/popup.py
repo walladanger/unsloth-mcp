@@ -51,7 +51,7 @@ def gpu_rows(state: dict[str, Any] | None, gpu_colors: dict[str, str]) -> list[d
         states = [x["state"] for x in insts]
         colour = gpu_colors.get(i)
         if "failed" in states:
-            light, lit, word = PALETTES["unsloth"]["bad"], False, "failed"
+            light, lit, word = PALETTE["bad"], False, "failed"
         elif "starting" in states:
             base = _hex(colour or FALLBACK_LIT)
             light, lit, word = "#{:02X}{:02X}{:02X}".format(*dim(base)), False, "loading"
@@ -257,7 +257,7 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover - needs a di
     return 0
 
 
-__all__ = ["DIM", "PALETTES", "gpu_rows", "main"]
+__all__ = ["DIM", "PALETTE", "gpu_rows", "main"]
 
 if __name__ == "__main__":
     raise SystemExit(main())

@@ -296,6 +296,8 @@ def test_popup_rows_list_every_gpu():
     assert rows[1] == {**rows[1], "name": "RTX 3090", "light": "#22D3EE", "lit": True,
                        "state": "ready", "models": ["m0: Qwen4.gguf · 512K"]}
     assert rows[2]["light"] == "#54467D" and rows[2]["lit"] is False and rows[2]["state"] == "loading"
+    failed = gpu_rows(_st({"state": "failed", "gpu_indices": [1]}), GPU_COLOURS)
+    assert [r["state"] for r in failed if r["index"] == 1] == ["failed"]
 
 
 def test_lit_light_has_a_halo_and_pulses():
