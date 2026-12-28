@@ -4,6 +4,7 @@ A daily job in this repository updates your forks from the projects they came fr
 [walladanger/unsloth](https://github.com/walladanger/unsloth), from
 [unslothai/unsloth](https://github.com/unslothai/unsloth). It only changes GitHub. The Studio installed on
 your PC stays as it is until you update it yourself.
+To get your version as a Windows app, see [Building your own Studio](build-my-studio.md).
 
 | Branch in the fork | What the job does |
 | --- | --- |
