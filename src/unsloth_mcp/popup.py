@@ -11,21 +11,16 @@ from __future__ import annotations
 
 import argparse
 import threading
-import webbrowser
 from typing import Any
 
 import httpx
 
+from .app_window import open_panel
 from .tray import DIM, FALLBACK_LIT, _hex, dim
 
-PALETTES = {  # from the panel styles: Unsloth dark, and SmolAgent graphite
-    "unsloth": {"bg": "#181818", "card": "#272727", "line": "#3A3A3A", "fg": "#FCFCFC",
-                "mute": "#B0B0B0", "acc": "#17B88B", "on_acc": "#FFFFFF", "bad": "#ED716A",
-                "font": "Inter"},
-    "smolagent": {"bg": "#17181A", "card": "#202124", "line": "#33353A", "fg": "#ECECEC",
-                  "mute": "#9A9CA3", "acc": "#FF6A13", "on_acc": "#111111", "bad": "#EF4444",
-                  "font": "Barlow"},
-}
+# Unsloth's dark colours, as in the panel
+PALETTE = {"bg": "#181818", "card": "#272727", "line": "#3A3A3A", "fg": "#FCFCFC", "mute": "#B0B0B0",
+           "acc": "#17B88B", "on_acc": "#FFFFFF", "bad": "#ED716A", "font": "Inter"}
 IDLE = "#94A3B8"
 
 
@@ -56,7 +51,7 @@ def gpu_rows(state: dict[str, Any] | None, gpu_colors: dict[str, str]) -> list[d
         states = [x["state"] for x in insts]
         colour = gpu_colors.get(i)
         if "failed" in states:
-            light, lit, word = PALETTES["unsloth"]["bad"], False, "failed"
+            light, lit, word = PALETTE["bad"], False, "failed"
         elif "starting" in states:
             base = _hex(colour or FALLBACK_LIT)
             light, lit, word = "#{:02X}{:02X}{:02X}".format(*dim(base)), False, "loading"
@@ -84,12 +79,12 @@ def _mix(a: str, b: str, t: float) -> str:
 
 
 class Popup:  # pragma: no cover - needs a display
-    def __init__(self, base: str, style: str, poll_ms: int = 2000):
+    def __init__(self, base: str, poll_ms: int = 2000, config: str | None = None):
         import tkinter as tk
 
         self.tk = tk
-        self.base = base.rstrip("/")
-        self.p = PALETTES["unsloth" if style.startswith("unsloth") else "smolagent"]
+        self.base, self.config = base.rstrip("/"), config
+        self.p = PALETTE
         self.poll_ms = poll_ms
         self.root = root = tk.Tk()
         root.title("unsloth-mcp")
@@ -246,7 +241,7 @@ class Popup:  # pragma: no cover - needs a display
         self._post("/api/unload", {})
 
     def _panel(self) -> None:
-        webbrowser.open(f"{self.base}/")
+        open_panel(self.base, self.config)
         self.root.destroy()
 
     def run(self) -> None:
@@ -256,13 +251,13 @@ class Popup:  # pragma: no cover - needs a display
 def main(argv: list[str] | None = None) -> int:  # pragma: no cover - needs a display
     ap = argparse.ArgumentParser(prog="unsloth-mcp-popup")
     ap.add_argument("--base", default="http://127.0.0.1:8765")
-    ap.add_argument("--style", default="smolagent")
+    ap.add_argument("--config")
     args = ap.parse_args(argv)
-    Popup(args.base, args.style).run()
+    Popup(args.base, config=args.config).run()
     return 0
 
 
-__all__ = ["DIM", "PALETTES", "gpu_rows", "main"]
+__all__ = ["DIM", "PALETTE", "gpu_rows", "main"]
 
 if __name__ == "__main__":
     raise SystemExit(main())

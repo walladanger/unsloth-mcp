@@ -169,6 +169,35 @@ def test_automatic_waits_for_the_model_and_skips_bad_versions(world):
     assert la.state["current"] == NEW and la.ready is None
 
 
+def test_automatic_waits_for_a_fine_tuning_request(world, monkeypatch):
+    world.settings(mode="auto")
+    la = world.open()
+    start(world)
+    with monkeypatch.context() as m:
+        m.setattr(la, "probe", lambda: ("ours", {"asking": True}))
+        world.install(action=False)
+    assert la.state["current"] == OLD and la.ready["sha"] == NEW
+
+
+def test_an_old_version_held_open_is_not_kept_as_installed(world, monkeypatch):
+    la = world.launcher
+    la.prepare(L.source_for(la.settings), {"sha": NEWER, "title": "c", "date": ""})
+    monkeypatch.setattr(L.shutil, "rmtree", lambda *a, **k: None)  # Windows: a window still uses it
+    la.prune()
+    assert la.folder(NEWER).exists() and not la.installed(NEWER) and la.installed(OLD)
+
+
+def test_the_window_opens_the_version_in_use(world, monkeypatch):
+    started = []
+    monkeypatch.setattr(L.subprocess, "Popen", lambda cmd, **kw: started.append((cmd, kw["env"])))
+    world.settings(app_args=["--config", "my.toml", "--load"])
+    assert world.open().open_window() == 0
+    (cmd, env), = started
+    assert cmd[1:] == ["-m", "unsloth_mcp.app_window", "--config", "my.toml"]
+    assert OLD[:12] in cmd[0] and env["UNSLOTH_MCP_COMMIT"] == OLD
+    assert world.launcher.home == world.app
+
+
 def test_click_mode_only_reports(world):
     start(world)
     world.install(action=False)

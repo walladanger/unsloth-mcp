@@ -195,6 +195,10 @@ class EngineSupervisor:
         body.pop("flash_attn")  # comes from config.toml
         return {**body, "instance": self.name, "preset": ""}  # the values already include it
 
+    @property
+    def maybe_starting(self) -> bool:
+        return self._state == "starting"
+
     # ---- helpers -------------------------------------------------------------------
     @property
     def api_key(self) -> str:

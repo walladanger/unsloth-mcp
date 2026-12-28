@@ -64,28 +64,6 @@ function clearLight(dot, cls) {
   dot.className = cls;
 }
 
-// ---- style picker --------------------------------------------------------------
-const pick = $("stylePick");
-pick.value = document.documentElement.dataset.style || "smolagent";
-function setFavicon(style) {
-  // The Unsloth styles use Unsloth's sticker as the tab icon; the others keep the browser default.
-  let link = document.querySelector("link[rel=icon]");
-  if (style.startsWith("unsloth")) {
-    if (!link) { link = document.createElement("link"); link.rel = "icon"; document.head.append(link); }
-    link.href = "brand/unsloth/sticker-96.png";
-  } else if (link) link.remove();
-}
-setFavicon(pick.value);
-// Unsloth's logo is only there if it was fetched with `unsloth-mcp get-unsloth-logo`.
-fetch("brand/unsloth/sticker-96.png", { method: "HEAD" })
-  .then(r => { if (r.ok) document.documentElement.classList.add("has-unsloth-logo"); })
-  .catch(() => {});
-pick.onchange = () => {
-  document.documentElement.dataset.style = pick.value;
-  setFavicon(pick.value);
-  try { localStorage.setItem("unsloth-panel-style", pick.value); } catch (e) {}
-};
-
 async function api(path, body) {
   const opts = body ? { method: "POST", headers: { "Content-Type": "application/json" },
                         body: JSON.stringify(body) } : {};
@@ -108,6 +86,13 @@ function meter(label, used, total, colour) {
   return m;
 }
 
+function updateMeter(m, next) {
+  // Keep the element on the page and change its numbers, so the bar can glide to them.
+  m.querySelector(".row").replaceWith(next.querySelector(".row"));
+  m.querySelector(".prog").className = next.querySelector(".prog").className;
+  m.querySelector(".prog i").style.cssText = next.querySelector(".prog i").style.cssText;
+}
+
 function copyBtn(text) {
   const b = el("button", "ghost", "Copy");
   b.onclick = async () => {
@@ -116,6 +101,26 @@ function copyBtn(text) {
     setTimeout(() => (b.textContent = "Copy"), 1500);
   };
   return b;
+}
+
+function drawMemory(st) {
+  const mem = $("mem");
+  const meters = [...mem.querySelectorAll(".meter")], gauges = [];
+  for (const g of st.gpus || []) {
+    gauges.push(meter(`GPU ${g.index} · ${g.name.replace(/^NVIDIA (GeForce )?/, "")}`, g.used_mib / 1024,
+                     g.total_mib / 1024, gpuColors[String(g.index)] ||
+                     (Object.keys(gpuColors).length ? "var(--mute)" : undefined)));  // unused card: grey
+  }
+  const same = gauges.length > 0 && meters.length === gauges.length;
+  if (same) {
+    meters.forEach((m, n) => updateMeter(m, gauges[n]));
+    mem.querySelector(".facts").remove();
+  } else mem.replaceChildren(...gauges);
+  if (!st.gpus) mem.append(el("p", "muted", "nvidia-smi not found, so GPU memory is unknown."));
+  const free = el("div", "facts");
+  free.append(el("span", "tag acc", `${st.free_vram_gb ?? "?"} GB VRAM free on the chosen GPUs`),
+              el("span", "tag", `${st.free_ram_gb} GB RAM free`));
+  mem.append(free);
 }
 
 function render(s) {
@@ -137,19 +142,7 @@ function render(s) {
       `${i.instance} ${i.state}` + (i.load_options ? ` · ${fmtCtx(i.load_options.context_length)}` : "")).join("  |  ");
   }
 
-  // memory
-  const mem = $("mem");
-  mem.replaceChildren();
-  for (const g of st.gpus || []) {
-    mem.append(meter(`GPU ${g.index} · ${g.name.replace(/^NVIDIA (GeForce )?/, "")}`, g.used_mib / 1024,
-                     g.total_mib / 1024, gpuColors[String(g.index)] ||
-                     (Object.keys(gpuColors).length ? "var(--mute)" : undefined)));  // unused card: grey
-  }
-  if (!st.gpus) mem.append(el("p", "muted", "nvidia-smi not found, so GPU memory is unknown."));
-  const free = el("div", "facts");
-  free.append(el("span", "tag acc", `${st.free_vram_gb ?? "?"} GB VRAM free on the chosen GPUs`),
-              el("span", "tag", `${st.free_ram_gb} GB RAM free`));
-  mem.append(free);
+  if (!window.monitor.on) drawMemory(st);  // while expanded, the monitor draws its own
 
   // loaded models
   const inst = $("instances");
@@ -162,6 +155,8 @@ function render(s) {
   }
   for (const i of live) {
     const d = el("div", "inst");
+    d.dataset.name = i.instance;
+    d.dataset.state = i.state;
     const head = el("div", "head");
     const idot = el("span", "dot");
     const ilight = i.state === "failed" ? null : lightFor([i]);
@@ -290,6 +285,7 @@ async function showLogs(name) {
 
 refresh();
 setInterval(refresh, 3000);
+document.addEventListener("monitor-closed", refresh);
 
 // ---- Load models: one card, three ways to load ---------------------------------------
 // one:   a model on a single GPU

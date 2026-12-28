@@ -2,12 +2,15 @@
 
   unsloth-mcp [--config PATH] [--stdio]     run the MCP server and control panel
   unsloth-mcp measure [--preset NAME ...]   load each preset once and report memory and speed
-  unsloth-mcp get-unsloth-logo              download Unsloth's logo for the Unsloth styles
+  unsloth-mcp delegate --task FILE ...      give the local model a small coding job, get a patch
+  unsloth-mcp models [--all] [--json]       list the local GGUF models and exit
+  unsloth-mcp get-unsloth-logo              download Unsloth's logo for the panel and the tray icon
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 
 from .config import load_config
@@ -60,8 +63,37 @@ def get_logo_main() -> int:
     except Exception as exc:  # noqa: BLE001
         print(f"Could not download the Unsloth logo: {exc}", file=sys.stderr)
         return 1
-    print(f"Unsloth's logo is in {brand_dir()} for the Unsloth panel styles and tray icon. "
+    print(f"Unsloth's logo is in {brand_dir()} for the panel and the tray icon. "
           "It is Unsloth's trademark: keep it on this PC.")
+    return 0
+
+
+def models_main(argv: list[str]) -> int:
+    from .models import scan_model_dirs
+
+    ap = argparse.ArgumentParser(
+        prog="unsloth-mcp models",
+        description="List the GGUF models in the [models] dirs of config.toml and stop; no server "
+                    "is started.")
+    ap.add_argument("--config", help="Path to config.toml (default ~/.unsloth-mcp/config.toml)")
+    ap.add_argument("--all", action="store_true", dest="all_models",
+                    help="Also list helper files (MTP heads, DFlash drafts)")
+    ap.add_argument("--json", action="store_true", dest="as_json",
+                    help="Print the models as JSON instead of one line each")
+    args = ap.parse_args(argv)
+    with diag.span("config"):
+        cfg = load_config(args.config)
+    models = scan_model_dirs(cfg.model_dirs)
+    if not args.all_models:  # helper files are loaded beside a model, not on their own
+        models = [m for m in models if not m.helper]
+    if args.as_json:
+        print(json.dumps([m.as_dict() for m in models], indent=2))
+        return 0
+    if not models:
+        print("No models found")
+        return 0
+    for m in models:
+        print(f"{m.name}  ({m.size_gb} GB)  {m.path}")
     return 0
 
 
@@ -73,6 +105,11 @@ def _main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["measure"]:
         return measure_main(argv[1:])
+    if argv[:1] == ["delegate"]:
+        from .worker import delegate_main
+        return delegate_main(argv[1:])
+    if argv[:1] == ["models"]:
+        return models_main(argv[1:])
     if argv[:1] == ["get-unsloth-logo"]:
         return get_logo_main()
     ap = argparse.ArgumentParser(prog="unsloth-mcp", description=__doc__)

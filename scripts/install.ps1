@@ -16,10 +16,12 @@ $appHome = Join-Path $HOME ".unsloth-mcp-app"
 if ($env:UNSLOTH_MCP_APP_HOME) { $appHome = $env:UNSLOTH_MCP_APP_HOME }
 $startupLink = Join-Path ([Environment]::GetFolderPath("Startup")) "unsloth-mcp.lnk"
 $menuLink = Join-Path ([Environment]::GetFolderPath("Programs")) "unsloth-mcp.lnk"
+$appLink = Join-Path ([Environment]::GetFolderPath("Programs")) "Unsloth control.lnk"
+$appDesk = Join-Path ([Environment]::GetFolderPath("Desktop")) "Unsloth control.lnk"
 $checkLink = Join-Path ([Environment]::GetFolderPath("Desktop")) "Check unsloth-mcp updates.lnk"
 
 if ($Remove) {
-    foreach ($link in @($startupLink, $menuLink, $checkLink)) {
+    foreach ($link in @($startupLink, $menuLink, $appLink, $appDesk, $checkLink)) {
         if (Test-Path $link) { Remove-Item $link; Write-Host "Removed $link" }
     }
     Write-Host "To remove the program too, quit it from its tray icon and delete $appHome"
@@ -79,9 +81,24 @@ foreach ($link in @($startupLink, $menuLink)) {
     $sc.Description = "unsloth-mcp: local model server and tray icon"
     $sc.Save()
 }
+$current = (Get-Content -Raw (Join-Path $appHome "state.json") | ConvertFrom-Json).current
+$src = Join-Path $appHome ("versions\" + $current.Substring(0, 12) + "\src")
+# The control panel's own window. A desktop icon from install-app.ps1 now opens this install too.
+$icon = Join-Path $appHome "launcher\app.ico"
+Copy-Item (Join-Path $src "src\unsloth_mcp\static\app.ico") $icon -Force
+$links = @($appLink)
+if (Test-Path $appDesk) { $links += $appDesk }
+foreach ($link in $links) {
+    $sc = $shell.CreateShortcut($link)
+    $sc.TargetPath = $pythonw
+    $sc.Arguments = "`"$installed`" app"
+    $sc.WorkingDirectory = $appHome
+    $sc.IconLocation = $icon
+    $sc.Description = "Unsloth control panel"
+    $sc.Save()
+}
 if ($Test) {
-    $current = (Get-Content -Raw (Join-Path $appHome "state.json") | ConvertFrom-Json).current
-    $check = Join-Path $appHome ("versions\" + $current.Substring(0, 12) + "\src\launcher\selfcheck.py")
+    $check = Join-Path $src "launcher\selfcheck.py"
     Copy-Item $check (Join-Path $appHome "launcher\selfcheck.py") -Force
     $sc = $shell.CreateShortcut($checkLink)
     $sc.TargetPath = $python

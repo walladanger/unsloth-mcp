@@ -18,6 +18,9 @@ Add `-Load` to load the default model at sign-in. The script replaces the older 
 from `install-startup.ps1`. Your settings in `~\.unsloth-mcp` stay where they are, and the program
 goes in `~\.unsloth-mcp-app`. Run it again at any time to repair the install.
 
+It also installs [the app](../README.md#the-app) and points **Unsloth control** in the Start menu at it,
+so `install-app.ps1` isn't needed. An app window that is open during an update reloads by itself.
+
 `stable` exists once the first version has been released (see below).
 
 ## Update
@@ -27,7 +30,8 @@ has the buttons to update, check now, and go back. **What to follow** changes th
 and whether updates wait for your click. The tray icon tells you about updates too, and can go
 back when the panel doesn't open.
 
-- Automatic updates wait until no model is loaded and no model is downloading.
+- Automatic updates wait until no model is loaded or downloading and no fine-tuning request waits for
+  you. Runs in Unsloth Studio carry on during an update.
 - When you click, loaded models are unloaded for the switch and loaded again afterwards.
 - Connected apps can see that an update exists (the `update_status` tool). There is no tool to
   install one. This keeps agents from updating by themselves; it isn't a security barrier

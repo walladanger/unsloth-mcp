@@ -8,6 +8,9 @@ Omit the GPU flag to retain configured GPU settings. The override lasts for this
 Keep the flags in your launcher to reuse it. Your TOML and autoload choice stay unchanged.
 Use `load_model` without overrides if the instance is idle, then check `server_status`.
 
+To give the local model a small coding job in a repository and get back a tested patch to review,
+use [`unsloth-mcp delegate`](docs/local-worker.md).
+
 For independent local drafts, call `chat` with a focused `prompt` and a `coding_role`
 of `gui`, `engine` or `packaging`. Send only relevant snippets without credentials.
 Serialize calls on a single slot. The caller tracks progress, handles BLOCKED replies,
@@ -39,18 +42,14 @@ waits until the model answers, and stops the whole process tree to unload.
   preset fits right now. From there you can load a model (choosing the model, instance name,
   GPUs, preset and an optional context length), unload it, see its logs, and copy the URLs
   your apps need. It only answers on your own PC and refuses requests from other websites.
-- **Panel styles:** the Style menu at the top right switches the look, and each browser
-  remembers its choice. The styles come from your own design systems. SmolAgent is the
-  default, and it follows your system's light or dark setting, or you can pin it to light or
-  dark. The Revline styles are Garage, Telemetry, Studio Day and Studio Night, with colours
-  taken from Revline's `RevTokens` presets. The Unsloth styles (follows system, Light, Dark)
-  use Unsloth Studio's green, greys and 12px corners, with Inter for text. Unsloth's logo is
+- **Light, Dark or System:** the switch at the top right. The panel uses Unsloth Studio's green,
+  greys and 12px corners, with Inter for text. System follows your PC's setting. Each browser
+  remembers its choice, and `[mcp] panel_style` in `config.toml` sets the default. Unsloth's logo is
   their trademark, so it isn't shipped here: run `unsloth-mcp get-unsloth-logo` once to download
-  it from Unsloth's GitHub into `~/.unsloth-mcp/brand/unsloth/`. The Unsloth styles then show it
-  in the header and as the tab icon, and with `panel_style` set to an Unsloth style the tray icon
-  becomes Unsloth's sticker with a status badge. Without it they show a text label instead.
-  `[mcp] panel_style` in `config.toml` sets the default. The fonts (Barlow, JetBrains Mono,
-  DM Sans, Inter; SIL OFL) are bundled, so the panel works offline.
+  it from Unsloth's GitHub into `~/.unsloth-mcp/brand/unsloth/`. The panel then shows it in the
+  header and as the tab icon, and the tray icon becomes Unsloth's sticker with a status badge.
+  Without it they show a text label and plain status lights. The fonts (Inter and JetBrains Mono,
+  SIL OFL) are bundled, so the panel works offline.
 - **GPU status lights:** each GPU has its own colour (`[mcp] gpu_colors`, cyan for GPU 0,
   violet for GPU 1 and coral red for GPU 2 by default). While a model loads, the tray icon and the panel's status dots
   show that GPU's colour dimmed; once the model answers, the colour brightens with a faint glow,
@@ -123,6 +122,30 @@ MCP clients get `list_online_models`, `download_model` and `download_status`. By
 plan's exact `size_bytes` as `confirm_bytes`). `[online] authors` sets whose repos are listed
 (default `["unsloth"]`), and `[online] enabled = false` turns the card off.
 
+### Fine-tuning
+
+Training runs inside the Unsloth Studio app; the **Fine-tuning** card and the training tools
+watch and control it through Studio's own API. The card shows each step the first time:
+
+1. Open Unsloth Studio. The card finds it on ports 8888 to 8908 (or set `[studio] url`).
+2. In Studio, go to Settings > API & Deploy, press **Create token** and leave it on Full access.
+3. Paste the token into the card. Studio checks it, then it is kept as plain text in
+   `~/.unsloth-mcp/studio_key.json`, on this PC only. **Disconnect from Studio** forgets it.
+
+Then choose a model, the examples to learn from and a length, and press **Review the run**. For
+a first try, keep the smallest model, the practice data and the quick test. When a run is done,
+**Save it for chatting** turns it into a GGUF that Studio's chat can load.
+
+An MCP client can't start a run. `start_training` puts a request in the panel with the model,
+dataset, settings, Studio's memory estimate and the loaded models it would unload. Nothing
+happens until you press **Start training**. Then the models on those GPUs are unloaded and
+the run starts. While it runs, unsloth-mcp refuses to load a model on the same GPUs. (That only
+covers runs started from the panel, not ones you start in Studio itself.) Like the rest of the
+panel, the Start button has no password: a program with full access to your PC could press it.
+
+Stopping a run saves it so far. Exports go to a new folder in Studio's exports folder and are
+never uploaded. On Windows, Studio trains across two GPUs by splitting the layers between them.
+
 ### Speed tests
 
 "Speed test" on a loaded model sends one fixed prompt and records generation and prompt
@@ -170,6 +193,41 @@ VRAM and 2 GB of RAM of headroom) and saves a JSON report in `~/.unsloth-mcp/`.
 If a preset loads but its speed is far below the others, Windows may have spilled VRAM into
 shared system memory. Treat that preset as not fitting.
 
+### The app
+
+The control panel can run as a Windows app, in a window of its own without a frame. The
+[self-updating install](#install-windows) includes it. In a copy set up by hand:
+
+```powershell
+.venv\Scripts\pip install ".[app]"
+.\scripts\install-app.ps1            # adds it to the Start menu; -Desktop adds a desktop icon, -Remove undoes both
+```
+
+Open **Unsloth control** from the Start menu, or **Open control panel** in the tray menu. It is the same
+panel as in the browser, with the same light and dark looks. Drag it by its header, pull any edge, double-click the header
+to maximise, or press F11 for full screen. It remembers its size and whether you picked light or dark.
+
+If the server is not running, the app starts the tray, which starts the server. Closing the window leaves
+both running, so loaded models stay loaded; use **Quit** in the tray to stop them. **Open in browser** in the
+tray menu still opens the browser.
+
+### The monitor
+
+The Memory card shows every GPU, and its two buttons open the monitor: load, memory, temperature and
+power for each GPU, plus CPU and RAM.
+
+- **Expand** fills the page and adds two minutes of history. Esc closes it.
+- **Own window** opens it apart from the browser, without a frame: drag it by the top, pull any edge,
+  minimise, full screen (or double-click the top) and close. It shrinks to fit when small.
+
+The frameless window needs the same install as [the app](#the-app). Without it, the button opens a normal
+browser window.
+
+It uses the WebView2 that comes with Windows 11, draws only when a new reading arrives, and stops
+while minimised. GPU readings are taken in the server, once a second at most
+however many monitors are open, and not at all when none is. How to check the numbers against other
+tools is planned in [docs/monitor-verification.md](docs/monitor-verification.md) and has not been done yet.
+
 ## Tools
 
 | Tool | What it does |
@@ -182,6 +240,12 @@ shared system memory. Treat that preset as not fitting.
 | `chat` | Chat request to an instance, with Qwen thinking on or off |
 | `complete` | Raw text completion |
 | `get_logs` | An instance's recent engine output, for when a load fails |
+| `training_status` | The fine-tuning run in Unsloth Studio: step, loss, time left, and what became of the last request |
+| `list_training_runs` | Past runs, or one run's settings and loss curve |
+| `list_datasets` | Datasets Studio has on this PC, or a check of one dataset's format |
+| `start_training` | Asks you to start a run; it waits in the panel until you press Start |
+| `stop_training` | Stop the run and save it so far, or take back a request |
+| `list_checkpoints`, `export_model`, `export_status` | Export a trained model to GGUF, merged 16-bit or LoRA files on this PC |
 | `connection_info` | OpenAI and Anthropic base URLs and model id for each loaded model |
 
 ## One big model or two smaller ones
@@ -224,7 +288,6 @@ Close Unsloth Studio's own server first, or give the two different ports.
 ## Start with Windows (tray icon)
 
 ```powershell
-.venv\Scripts\pip install ".[tray]"
 .\scripts\install-startup.ps1          # start at sign-in, and start it now
 .\scripts\install-startup.ps1 -Load    # ...and load the default model at sign-in
 .\scripts\install-startup.ps1 -Remove  # stop starting at sign-in

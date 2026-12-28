@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 import threading
 import time
 from pathlib import Path
@@ -113,13 +114,25 @@ def save_settings(repo: str, branch: str, mode: str) -> None:
     request("check")
 
 
-# ---- used by the tray --------------------------------------------------------------------
+# ---- used by the tray and the app window --------------------------------------------------------------------
 
 def heartbeat(base: str) -> None:
     """Tell the launcher that the tray icon is up and which address the server has."""
     if home := app_home():
         _write(home / "health.json", {"commit": commit(), "visible": True, "base": base,
                                       "pid": os.getpid(), "time": time.time()})
+
+
+def launcher_command() -> list[str] | None:
+    """What starts this install when nothing is running, or None for a copy without the launcher."""
+    home = app_home()
+    if home is None:
+        return None
+    # the Python the versions are made with, not this version's own: an update must be able to remove that
+    python = Path(getattr(sys, "_base_executable", None) or sys.executable)
+    if sys.platform == "win32":
+        python = python.with_name("pythonw.exe")
+    return [str(python), str(home / "launcher" / "launcher.py")]
 
 
 def stop_requested() -> bool:

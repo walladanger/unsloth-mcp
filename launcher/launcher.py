@@ -3,6 +3,7 @@
     python launcher.py                    run the installed version (Windows does this at sign-in)
     python launcher.py install [...]      first install, or repair (scripts/install.ps1 calls this)
     python launcher.py back               go back to the previous version
+    python launcher.py app                open the control panel in its own window
 
 Every version lives in its own folder with its own packages, so an update never touches the
 version that is running. This file is copied outside those folders and updates never replace
@@ -46,7 +47,7 @@ MAX_ZIP = 200 * 1024 * 1024
 DEFAULTS = {
     "repo": "walladanger/unsloth-mcp",
     "branch": "stable",
-    "mode": "click",          # "click": install when asked; "auto": install when no model is loaded
+    "mode": "click",          # "click": install when asked; "auto": install when nothing is in use
     "check_hours": 6,
     "trial_seconds": 120,     # how long a new version must stay healthy before it is kept
     "start_seconds": 120,     # how long it may take to come up
@@ -340,8 +341,9 @@ class Launcher:
     def build(self, dest: Path) -> None:
         self.command([base_python(), "-m", "venv", str(dest / "venv")], 300)
         python = dest / "venv" / ("Scripts/python.exe" if WINDOWS else "bin/python")
+        extra = "[app]" if WINDOWS else ""  # the panel's own window
         self.command([str(python), "-m", "pip", "install", "--no-input",
-                      "--disable-pip-version-check", f"{dest / 'src'}[tray]"], 1800)
+                      "--disable-pip-version-check", f"{dest / 'src'}{extra}"], 1800)
 
     def preflight(self, sha: str) -> None:
         """Catch a version that can't be imported, or can't read the settings, early."""
@@ -376,6 +378,8 @@ class Launcher:
                 keep.add(self.folder(self.ready["sha"]).name)
         for d in self.versions.iterdir() if self.versions.is_dir() else ():
             if d.name not in keep:
+                # an open window can still hold files here: a folder cut in half must not count as installed
+                remove(d / "installed.json")
                 shutil.rmtree(d, ignore_errors=True)
 
     # ---- run the app ------------------------------------------------------------------
@@ -383,15 +387,29 @@ class Launcher:
         args = [a for a in self.settings["app_args"] if load or a != "--load"]
         return [str(self.venv_python(sha, windowless=True)), "-m", "unsloth_mcp.tray", *args]
 
+    def app_env(self, sha: str) -> dict[str, str]:
+        return dict(os.environ, UNSLOTH_MCP_APP_HOME=str(self.home), UNSLOTH_MCP_COMMIT=sha)
+
+    def open_window(self) -> int:
+        """Open the control panel's window. It starts this launcher if nothing is running."""
+        sha = self.state.get("current")
+        if not self.installed(sha):
+            return 1
+        config = config_arg(self.settings["app_args"])
+        subprocess.Popen([str(self.venv_python(sha, windowless=True)), "-m", "unsloth_mcp.app_window",
+                          *(["--config", config] if config else [])], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=self.app_env(sha),
+                         cwd=self.home, **NO_WINDOW)
+        return 0
+
     def start_app(self, sha: str, load: bool = True) -> None:
         for name in ("health.json", "stop.json"):
             remove(self.home / name)
-        env = dict(os.environ, UNSLOTH_MCP_APP_HOME=str(self.home), UNSLOTH_MCP_COMMIT=sha)
         self.close_log()
         self.app_log = (self.home / "app.log").open("wb")
         kwargs = dict(NO_WINDOW) if WINDOWS else {"start_new_session": True}
         self.app = subprocess.Popen(self.app_command(sha, load), stdin=subprocess.DEVNULL,
-                                    stdout=self.app_log, stderr=subprocess.STDOUT, env=env,
+                                    stdout=self.app_log, stderr=subprocess.STDOUT, env=self.app_env(sha),
                                     cwd=self.home, **kwargs)
         self.started_at = time.monotonic()
         write_json(self.home / "app.json", {"pid": self.app.pid, "sha": sha})
@@ -714,9 +732,9 @@ class Launcher:
                 self.ready = None
                 return True
             _, info = self.probe()
-            if info.get("loaded") or info.get("busy"):
+            if info.get("loaded") or info.get("busy") or info.get("asking"):
                 if (self.state.get("activity") or {}).get("sha") != ready["sha"]:
-                    self.step("Waiting until no model is loaded", ready["sha"])
+                    self.step("Waiting until nothing is in use", ready["sha"])
                 return True
         self.ready = None
         return self.switch(ready["sha"], "update")
@@ -888,6 +906,7 @@ def main(argv: list[str] | None = None) -> int:
     inst.add_argument("--config", help="config.toml to use")
     inst.add_argument("--source-dir", help=argparse.SUPPRESS)
     sub.add_parser("back", help="go back to the previous version")
+    sub.add_parser("app", help="open the control panel in its own window")
     args = ap.parse_args(argv)
     home = default_home()
     if args.verb == "install":
@@ -896,6 +915,8 @@ def main(argv: list[str] | None = None) -> int:
         except UpdateError as exc:
             print(f"Not installed: {exc}", file=sys.stderr)
             return 1
+    if args.verb == "app":
+        return Launcher(home).open_window()
     if args.verb == "back":  # handled by the running launcher, or by the one started now
         write_json(home / "request.json", {"action": "back", "time": time.time()})
     launcher = Launcher(home)

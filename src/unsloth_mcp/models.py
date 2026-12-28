@@ -17,6 +17,7 @@ class LocalModel:
     shards: int
     folder: str
     helper: bool = False  # an MTP head or DFlash draft: loaded beside a model, not on its own
+    missing_shards: int = 0  # shard files the -of-NNNNN part promises but the folder lacks
 
     def as_dict(self) -> dict:
         return {
@@ -26,6 +27,7 @@ class LocalModel:
             "shards": self.shards,
             "folder": self.folder,
             "helper": self.helper,
+            "missing_shards": self.missing_shards,
         }
 
 
@@ -45,6 +47,7 @@ def is_helper(name: str) -> bool:
 
 def scan_model_dirs(dirs: list[str], max_depth: int = 4) -> list[LocalModel]:
     found: dict[str, LocalModel] = {}
+    totals: dict[str, int] = {}  # key -> how many shards the -of-NNNNN part promises
     for d in dirs:
         root = Path(d)
         if not root.is_dir():
@@ -59,6 +62,7 @@ def scan_model_dirs(dirs: list[str], max_depth: int = 4) -> list[LocalModel]:
             m = _SHARD.match(f.name)
             if m:
                 key = str(f.parent / m.group("stem"))
+                totals[key] = int(m.group("total"))
                 first = f.parent / f"{m.group('stem')}-00001-of-{m.group('total')}.gguf"
                 entry = found.get(key)
                 size = f.stat().st_size / 1e9
@@ -82,10 +86,14 @@ def scan_model_dirs(dirs: list[str], max_depth: int = 4) -> list[LocalModel]:
                     shards=1,
                     folder=str(f.parent),
                 )
-    out = sorted(found.values(), key=lambda m: m.name.lower())
-    for m in out:
+    out: list[LocalModel] = []
+    for key, m in found.items():
         m.size_gb = round(m.size_gb, 2)
         m.helper = is_helper(m.name)
+        # an unfinished download holds fewer files than the shard names promise
+        m.missing_shards = max(0, totals.get(key, 0) - m.shards)
+        out.append(m)
+    out.sort(key=lambda m: m.name.lower())
     return out
 
 
@@ -101,6 +109,13 @@ def _unique(models: list[LocalModel]) -> list[LocalModel]:
     return sorted(best.values(), key=lambda m: m.name.lower())
 
 
+def _check_shards(m: LocalModel, spec: str) -> None:
+    """A split model whose download never finished is not loadable: say so by name."""
+    if m.missing_shards:
+        raise ValueError(f"'{spec}' -> '{m.name}' is missing {m.missing_shards} shard file(s) "
+                         f"of {m.shards + m.missing_shards} in {m.folder}; finish the download")
+
+
 def resolve_model(spec: str, dirs: list[str]) -> str:
     """Turn a short name into a local path when it matches a scanned model.
 
@@ -112,10 +127,12 @@ def resolve_model(spec: str, dirs: list[str]) -> str:
     want = spec.lower()
     exact = [m for m in models if m.name.lower() == want]
     if len(exact) == 1:
+        _check_shards(exact[0], spec)
         return exact[0].path
     # helper files only match when named exactly
     partial = [m for m in models if want in m.name.lower() and not m.helper]
     if len(partial) == 1:
+        _check_shards(partial[0], spec)
         return partial[0].path
     if len(partial) > 1 and "/" not in spec:
         names = "\n".join(f"  {m.name}  ({m.size_gb} GB)  {m.path}" for m in partial)

@@ -5,6 +5,7 @@
   let editing = false;   // the settings form is open: don't redraw it while the user types
   let confirming = "";   // "install" or "back", while asking about loaded models
   let drawn = "";
+  let running = "";      // the version this page came from
 
   const day = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "");
   const name = (v) => `${v.version || ""} (${(v.commit || v.sha).slice(0, 7)})`.trim();
@@ -33,8 +34,8 @@
     box.append(el("p", "err", text));
   }
   function ask(action, s) {
-    // models unload during the switch: say so first, but only when one is loaded
-    if (!s.loaded.length && !s.busy) return send({ action });
+    // say first what the switch interrupts, if anything
+    if (!s.loaded.length && !s.busy && !s.asking) return send({ action });
     confirming = action;
     draw(s);
   }
@@ -45,8 +46,9 @@
     const parts = [];
     if (n) parts.push(`${n === 1 ? "the loaded model unloads" : `${n} loaded models unload`} and then loads again`);
     if (s.busy) parts.push("the model download stops, and resumes when you start it again");
+    if (s.asking) parts.push("the fine-tuning request that waits for you is dropped");
     const wrap = el("div", "dl-box");
-    wrap.append(el("p", "", `${what}: ${parts.join("; ")}. Apps using a model are cut off.`));
+    wrap.append(el("p", "", `${what}: ${parts.join("; ")}.${n ? " Apps using a model are cut off." : ""}`));
     const row = el("div", "row2");
     const action = confirming;
     row.append(button(action === "back" ? "Go back now" : "Update now", "pri", () => send({ action })),
@@ -75,7 +77,7 @@
     const mode = document.createElement("select");
     mode.id = "updMode";
     mode.add(new Option("Wait for my click", "click"));
-    mode.add(new Option("Install when no model is loaded", "auto"));
+    mode.add(new Option("Install when nothing is in use", "auto"));
     mode.value = s.mode;
     d.append(l, mode,
       el("p", "muted small", "Whoever can change that branch can run code on this PC, so only follow one you trust."),
@@ -131,6 +133,8 @@
   async function refreshUpdates(force) {
     let s;
     try { s = await api("/api/update"); } catch (e) { return; } // restarting; the status line says so
+    if (running && s.commit !== running) return location.reload(); // another version answers now
+    running = s.commit;
     const key = JSON.stringify({ ...s, loaded: s.loaded.length });
     if (!force && (editing || confirming || key === drawn)) return;
     drawn = key;

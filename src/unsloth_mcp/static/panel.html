@@ -1,14 +1,11 @@
 <!DOCTYPE html>
-<html lang="en" data-style="smolagent">
+<html lang="en" data-style="unsloth">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Unsloth control panel</title>
-<script>
-  // apply the saved style before first paint
-  try { const s = localStorage.getItem("unsloth-panel-style"); if (s) document.documentElement.dataset.style = s; } catch (e) {}
-</script>
 <link rel="stylesheet" href="static/panel.css">
+<script src="static/look.js"></script>
 </head>
 <body>
 <header class="top">
@@ -16,40 +13,76 @@
     <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
     <img class="logo on-dark" src="brand/unsloth/logo-white-text.png" alt="unsloth">
     <img class="logo on-light" src="brand/unsloth/logo-black-text.png" alt="unsloth">
-    <span class="name">Unsloth control</span><span class="name-u"><b class="word">unsloth</b> MCP control</span>
+    <span class="name"><b class="word">unsloth</b> MCP control</span>
   </div>
   <div class="pill" id="statusPill"><span class="dot" id="statusDot"></span><span id="statusText">Connecting…</span></div>
-  <label class="stylepick">Style
-    <select id="stylePick" aria-label="Visual style">
-      <optgroup label="SmolAgent">
-        <option value="smolagent">SmolAgent (follows system)</option>
-        <option value="smolagent-light">SmolAgent Light</option>
-        <option value="smolagent-dark">SmolAgent Dark</option>
-      </optgroup>
-      <optgroup label="Unsloth">
-        <option value="unsloth">Unsloth (follows system)</option>
-        <option value="unsloth-light">Unsloth Light</option>
-        <option value="unsloth-dark">Unsloth Dark</option>
-      </optgroup>
-      <optgroup label="Revline">
-        <option value="revline-garage">Revline Garage</option>
-        <option value="revline-telemetry">Revline Telemetry</option>
-        <option value="revline-studio-day">Revline Studio Day</option>
-        <option value="revline-studio-night">Revline Studio Night</option>
-      </optgroup>
-    </select>
-  </label>
+  <div class="look" role="radiogroup" aria-label="Light or dark">
+    <label><input type="radio" name="look" value="unsloth-light">Light</label>
+    <label><input type="radio" name="look" value="unsloth-dark">Dark</label>
+    <label><input type="radio" name="look" value="unsloth">System</label>
+  </div>
 </header>
 
 <main>
   <div class="col">
-    <section class="card">
+    <section class="card" id="loaded">
       <h2>Loaded models</h2>
       <div id="instances"><span class="muted">Loading…</span></div>
     </section>
-    <section class="card">
+    <section class="card" id="connect">
       <h2>Connect your apps</h2>
       <div id="conn"><span class="muted">Nothing loaded.</span></div>
+    </section>
+    <section class="card" id="training">
+      <h2>Fine-tuning</h2>
+      <p class="muted small">Teach a model a style, a format or a task by showing it examples. For exact facts, such as specifications, let the model look them up in a document instead: training is unreliable for those.</p>
+      <ol class="setup" id="trainSetup" hidden>
+        <li id="setupOpen"><strong>Open Unsloth Studio</strong>
+          <p class="muted small" id="setupFound"></p></li>
+        <li id="setupToken"><strong>Make a token in Studio</strong>
+          <p class="muted small">In Studio, go to Settings &gt; API &amp; Deploy and press <b>Create token</b>. Leave it on <b>Full access</b>, then copy it. <a id="setupLink" target="_blank" rel="noopener" hidden>Open Studio</a></p></li>
+        <li id="setupPaste"><strong>Paste the token here</strong>
+          <form id="setupForm" class="row2">
+            <input id="setupKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-unsloth-…" aria-label="Unsloth Studio token">
+            <button type="submit" class="pri">Connect</button>
+          </form>
+          <p class="muted small">It is saved on this PC only, and sent only to Studio.</p>
+          <p class="err" id="setupMsg" role="alert"></p></li>
+      </ol>
+      <div id="trainRequest"></div>
+      <div id="trainNow"><span class="muted">Loading…</span></div>
+      <form id="trainNew" hidden>
+        <h3 id="trainNewTitle">Train a model</h3>
+        <label class="lbl" for="newModel">1. Model to teach</label>
+        <select id="newModel"></select>
+        <input id="newModelOther" placeholder="e.g. unsloth/Qwen3.5-4B" aria-label="Hugging Face model or folder" hidden>
+        <p class="muted small" id="newModelHelp"></p>
+        <label class="lbl" for="newData">2. Examples to learn from</label>
+        <select id="newData"></select>
+        <input id="newDataOther" placeholder="e.g. unsloth/alpaca-cleaned" aria-label="Hugging Face dataset" hidden>
+        <p class="muted small" id="newDataHelp"></p>
+        <button type="button" id="newPeek">Look at the examples</button>
+        <div id="newSample" role="status"></div>
+        <details class="more"><summary>How do I make my own examples?</summary>
+          <p class="small">Write a <code>.jsonl</code> text file with one example per line, each a question and the answer you would want:</p>
+          <pre class="sample">{"messages": [{"role": "user", "content": "My engine cranks but won't start. What first?"}, {"role": "assistant", "content": "Check for spark and fuel pressure, in that order. Here is how…"}]}</pre>
+          <p class="small">Add the file in Studio's training page and it appears in the list above. A few hundred good examples teach more than thousands of poor ones.</p>
+        </details>
+        <label class="lbl" for="newLength">3. How long</label>
+        <select id="newLength">
+          <option value="60">Quick test: 60 steps</option>
+          <option value="">Full: go through every example once</option>
+        </select>
+        <p class="muted small" id="newLengthHelp"></p>
+        <label class="lbl" for="newName">4. Name (optional)</label>
+        <input id="newName" maxlength="80" placeholder="e.g. first-test">
+        <button type="submit" class="pri" id="newGo">Review the run</button>
+        <p class="muted small">Nothing starts yet. Next you see the memory it needs and which loaded models it would close.</p>
+        <p class="err" id="newMsg" role="alert"></p>
+      </form>
+      <div id="trainDone"></div>
+      <div id="trainRuns"></div>
+      <button type="button" class="link" id="setupForget" hidden>Disconnect from Studio</button>
     </section>
     <section class="card" id="speed">
       <h2>Speed results</h2>
@@ -95,7 +128,7 @@
       <div id="onlineQuants"></div>
       <div id="dl" hidden></div>
     </section>
-    <section class="card">
+    <section class="card" id="ready">
       <h2>Presets right now</h2>
       <div id="presets"><span class="muted">Loading…</span></div>
     </section>
@@ -113,7 +146,7 @@
         <label class="small muted"><input type="checkbox" id="pulseToggle"> Pulse</label>
         <span class="muted small" id="lightMsg" role="status"></span></div>
     </section>
-    <section class="card">
+    <section class="card" id="memory">
       <h2>Memory</h2>
       <div id="mem"><span class="muted">Loading…</span></div>
     </section>
@@ -136,7 +169,10 @@
   </div>
 </main>
 <script src="static/diagnostics.js"></script>
+<script src="static/frame.js"></script>
+<script src="static/monitor.js"></script>
 <script src="static/panel.js"></script>
 <script src="static/updates.js"></script>
+<script src="static/training.js"></script>
 </body>
 </html>

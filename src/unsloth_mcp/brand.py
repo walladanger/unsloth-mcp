@@ -1,8 +1,8 @@
-"""Unsloth's logo for the Unsloth panel styles and tray icon, fetched onto this PC on request.
+"""Unsloth's logo for the control panel and tray icon, fetched onto this PC on request.
 
 The logo is Unsloth AI's trademark, so it is not shipped with unsloth-mcp. Running
 `unsloth-mcp get-unsloth-logo` downloads it from Unsloth's public GitHub repository into
-~/.unsloth-mcp/brand/unsloth/ for local use. Without it, the Unsloth styles show a text label
+~/.unsloth-mcp/brand/unsloth/ for local use. Without it, the panel shows a text label
 and the tray shows its plain status icon.
 """
 
@@ -37,7 +37,7 @@ def brand_file(name: str) -> Path | None:
 
 
 def fetch(source: str = SOURCE) -> list[Path]:
-    """Download the logo files; shrink the wide logos if Pillow is installed."""
+    """Download the logo files."""
     dest = brand_dir()
     dest.mkdir(parents=True, exist_ok=True)
     saved = []
@@ -49,26 +49,9 @@ def fetch(source: str = SOURCE) -> list[Path]:
                 raise RuntimeError(f"{path} did not download as a PNG image")
             target = dest / name
             target.write_bytes(r.content)
-            _shrink(target)
             saved.append(target)
     (dest / "README.txt").write_text(
         "Unsloth AI's logo, downloaded from github.com/unslothai/unsloth for local use by "
-        "unsloth-mcp's Unsloth styles. It is Unsloth's trademark; do not redistribute it.\n",
+        "unsloth-mcp's panel and tray icon. It is Unsloth's trademark; do not redistribute it.\n",
         encoding="utf-8")
     return saved
-
-
-def _shrink(path: Path) -> None:
-    try:
-        from PIL import Image
-    except ImportError:
-        return
-    try:
-        with Image.open(path) as im:
-            if im.width <= 640:
-                return
-            im = im.convert("RGBA")
-        im.thumbnail((640, 200))
-        im.save(path, optimize=True)
-    except (OSError, ValueError):
-        pass  # keep the file as downloaded
