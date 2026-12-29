@@ -1,0 +1,155 @@
+# Builds your own version of Unsloth Studio for Windows. See docs/build-my-studio.md.
+#
+# It lives here, not in the fork, because the fork's main stays an exact copy of Unsloth's.
+name: Build my Studio
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch of walladanger/unsloth to build
+        default: walladanger/production
+        required: true
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/build-my-studio.yml
+      - scripts/prepare_my_studio.py
+      - scripts/test_my_studio.ps1
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-my-studio-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build for Windows
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-latest
+    timeout-minutes: 90
+    outputs:
+      engine: ${{ steps.prepare.outputs.engine }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Keep line endings and long paths as they are in the repository
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          path: tools
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: walladanger/unsloth
+          ref: ${{ inputs.branch || 'walladanger/production' }}
+          persist-credentials: false
+          path: src
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: "24"
+      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8  # stable
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+        with:
+          workspaces: src/studio/src-tauri -> target
+
+      - name: Make it your own version
+        id: prepare
+        run: |
+          python tools/scripts/prepare_my_studio.py src --build "$(date -u +%Y%m%d%H%M)" | tee -a "$GITHUB_OUTPUT"
+          echo "commit=$(git -C src rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Check the npm lockfiles, then install the build tools
+        working-directory: src
+        run: |
+          python scripts/lockfile_supply_chain_audit.py
+          npm ci --prefix studio --no-fund --no-audit
+          npm ci --prefix studio/frontend --no-fund --no-audit
+      - name: Build the interface
+        working-directory: src/studio/frontend
+        run: npm run build
+      - name: Build the engine
+        working-directory: src
+        env:
+          ENGINE: ${{ steps.prepare.outputs.engine }}
+        run: |
+          python -m pip install --disable-pip-version-check build==1.6.1
+          python -m build --wheel
+          wheel="dist/unsloth-$ENGINE-py3-none-any.whl"
+          python -m zipfile -l "$wheel" > contents.txt
+          grep -q "studio/frontend/dist/index.html" contents.txt
+          cp "$wheel" my-engine.whl
+      - name: Build the app and its installer
+        working-directory: src
+        env:
+          UNSLOTH_DESKTOP_BACKEND_VERSION: ${{ steps.prepare.outputs.engine }}
+        run: npx --prefix studio tauri build --bundles nsis
+
+      - name: Collect the installer and the portable version
+        id: collect
+        env:
+          BASE: ${{ steps.prepare.outputs.base }}
+          COMMIT: ${{ steps.prepare.outputs.commit }}
+        run: |
+          release=src/studio/src-tauri/target/release
+          name="My-Unsloth-Studio-$BASE-$COMMIT"
+          mkdir -p "out/$name-portable"
+          cp "$release"/bundle/nsis/*-setup.exe "out/$name-setup.exe"
+          cp "$release/my-unsloth-studio.exe" src/install.ps1 src/my-engine.whl src/LICENSE "out/$name-portable/"
+          cp tools/docs/portable-readme.txt "out/$name-portable/READ ME FIRST.txt"
+          ls -lR out
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          path: out/${{ steps.collect.outputs.name }}-setup.exe
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+      # Downloads as one zip with the app in it.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: ${{ steps.collect.outputs.name }}-portable
+          path: out/${{ steps.collect.outputs.name }}-portable
+          if-no-files-found: error
+          retention-days: 30
+      - name: Say where the downloads are
+        env:
+          NAME: ${{ steps.collect.outputs.name }}
+        run: |
+          {
+            echo "## Your Studio is built"
+            echo "Download it from **Artifacts** on this page (sign in to GitHub first)."
+            echo
+            echo "- \`$NAME-portable\`: unzip and run, no installer. Best for testing."
+            echo "- \`$NAME-setup.exe\`: the installer."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  try:
+    name: Install it and start it
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          path: built
+      - name: Install, start, and check that the standard Studio's folders stay untouched
+        shell: powershell
+        env:
+          ENGINE: ${{ needs.build.outputs.engine }}
+        run: ./scripts/test_my_studio.ps1 -Built built -Engine $env:ENGINE -Evidence evidence
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: test-evidence
+          path: evidence
+          retention-days: 7
