@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import diagnostics as diag
+from . import updates
 from .supervisor import _no_window
 from .window import Api, Size, available, bring_to_front, park_when_minimised
 
@@ -57,9 +58,11 @@ def ensure_server(ctl: TrayController, config_path: str | None = None, timeout: 
     """Start the tray, and with it the server, unless one answers. Returns what went wrong, if anything."""
     if ctl.server_up():
         return None
-    cmd = [sys.executable, "-m", "unsloth_mcp.tray"]
-    if config_path:
-        cmd += ["--config", config_path]
+    cmd = updates.launcher_command()  # it starts the tray, with the options it was installed with
+    if cmd is None:
+        cmd = [sys.executable, "-m", "unsloth_mcp.tray"]
+        if config_path:
+            cmd += ["--config", config_path]
     diag.event("app.start_tray")
     tray = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             **_no_window())
@@ -67,7 +70,7 @@ def ensure_server(ctl: TrayController, config_path: str | None = None, timeout: 
     while time.monotonic() < deadline:
         if ctl.server_up():
             return None
-        if tray.poll() is not None:
+        if tray.poll():  # 0: another one is already starting it, or is switching versions
             break
         time.sleep(0.5)
     return f"The unsloth-mcp server did not start. Its log is {ctl.log_path}"

@@ -1,7 +1,6 @@
 """The tray's controller (server start, load, unload, quit) without the GUI."""
 
 import json
-import os
 import socket
 import struct
 import sys
@@ -223,13 +222,35 @@ def test_menu_builds(ctl: TrayController):
     assert stopped == [True]
 
 
+def test_menu_offers_updates_and_going_back(ctl: TrayController, tmp_path, monkeypatch):
+    from unsloth_mcp.tray import build_menu
+    old, new = "a" * 40, "b" * 40
+    monkeypatch.setenv("UNSLOTH_MCP_APP_HOME", str(tmp_path))
+    monkeypatch.setenv("UNSLOTH_MCP_COMMIT", new)
+
+    def labels(**state):
+        (tmp_path / "state.json").write_text(json.dumps(state))
+        return [i.text for i in build_menu(ctl, lambda: None) if i]
+
+    assert any(t.startswith("Updates (version ") for t in labels())
+    assert "Update available..." in labels(available={"sha": old})
+    assert "Installing..." in labels(activity={"step": "Installing"})
+    assert "Go back to the previous version" not in labels(previous=old)  # no longer installed
+    (tmp_path / "versions" / old[:12]).mkdir(parents=True)
+    (tmp_path / "versions" / old[:12] / "installed.json").write_text('{"version": "0.7.0"}')
+    assert "Go back to the previous version" in labels(previous=old)
+    monkeypatch.setattr("unsloth_mcp.tray._confirm", lambda _text: True)
+    ctl.go_back()
+    assert json.loads((tmp_path / "request.json").read_text())["action"] == "back"
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="puts a real icon in the Windows notification area")
 def test_the_real_icon_on_windows():
     import threading
     from unsloth_mcp import tray_icon as t
     from unsloth_mcp.picture import draw
     done, failed, seen = [], [], {}
-    icon = t.TrayIcon("unsloth-mcp-test", draw(((CYAN, True),), size=32), "one", [
+    icon = t.TrayIcon("unsloth-mcp-test", draw(((CYAN, True),), size=32), "one", lambda: [
         t.Item("Left click", lambda: done.append("left"), default=True), t.SEPARATOR,
         t.Item("Breaks", lambda: 1 / 0), t.Item("Second & last", lambda: done.append("menu"))], failed.append)
 

@@ -13,7 +13,7 @@ from . import diagnostics as diag
 import anyio
 from starlette.requests import Request
 
-from . import telemetry, window as frameless
+from . import telemetry, updates, window as frameless
 from .supervisor import _no_window
 from .brand import brand_file
 from .config import load_studio_key
@@ -59,7 +59,7 @@ def _err(exc: Exception, code: int = 400) -> JSONResponse:
 
 LOAD_FIELDS = {"model", "instance", "preset", "context_length", "gpus", "cache_type_k",
                "cache_type_v", "n_cpu_moe", "parallel", "mtp", "offload_engram", "tensor_split",
-               "wait_seconds"}
+               "extra_args", "wait_seconds"}
 
 
 # The page loads nothing from other sites.
@@ -91,7 +91,7 @@ class MonitorWindow:
         return "opened"
 
 
-def _on_this_pc(request: Request) -> bool:
+def _this_pc(request: Request) -> bool:
     return (request.url.hostname in _LOCAL_HOSTS and request.client is not None
             and request.client.host in _LOCAL_HOSTS)
 
@@ -137,7 +137,7 @@ def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
             return _err(PermissionError("Cross-site request refused."), 403)
         try:
             body = await _json_body(request)
-            if not _on_this_pc(request) or not frameless.available():
+            if not _this_pc(request) or not frameless.available():
                 return JSONResponse({"native": False})
             wanted = str(body.get("style") or "")
             colour = str(body.get("background") or "")
@@ -158,8 +158,7 @@ def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
 
     @mcp.custom_route("/api/diagnostics", methods=["GET"], include_in_schema=False)
     async def diagnostics(request: Request) -> Response:
-        if (not _same_origin(request) or request.url.hostname not in _LOCAL_HOSTS
-                or not request.client or request.client.host not in _LOCAL_HOSTS):
+        if not _same_origin(request) or not _this_pc(request):
             return Response(status_code=403)
         return JSONResponse(diag.snapshot(300), headers={"Cache-Control": "no-store"})
 
@@ -207,6 +206,32 @@ def add_panel_routes(mcp: MCPServer, ctl: Controller) -> None:
             diag.event("panel.colors")
             return JSONResponse({"colors": ctl.cfg.mcp.gpu_colors, "saved": stored["saved"],
                                  "pulse": ctl.cfg.mcp.pulse})
+        except Exception as exc:  # noqa: BLE001  shown in the panel
+            return _err(exc)
+
+    @mcp.custom_route("/api/update", methods=["GET", "POST"], include_in_schema=False)
+    async def update(request: Request) -> Response:
+        # GET: versions, settings and progress; the launcher also uses it as its health check.
+        # POST {action: check | install | back} or {repo, branch, mode}. Only the panel, opened
+        # on this PC, may do that: a new version is new code.
+        if not _this_pc(request) or not _same_origin(request):
+            return _err(PermissionError("Updates can only be managed on this PC."), 403)
+        if request.method == "GET":
+            loaded = [b for b in (s.reload_body() for s in ctl.mgr.all()) if b]
+            busy = ctl.downloads.status()["state"] in ("downloading", "verifying")
+            asking = (ctl.studio.request_view() or {}).get("state") in ("waiting_for_user", "starting")
+            return JSONResponse({**updates.status(), "loaded": loaded, "busy": busy, "asking": asking},
+                                headers={"Cache-Control": "no-store"})
+        if request.headers.get("origin") is None:
+            return _err(PermissionError("Use the control panel or the tray to update."), 403)
+        try:
+            body = await _json_body(request)
+            if "action" in body:
+                updates.request(body["action"])
+            else:
+                updates.save_settings(body.get("repo"), body.get("branch"), body.get("mode"))
+            diag.event("panel.update")
+            return JSONResponse(updates.status())
         except Exception as exc:  # noqa: BLE001  shown in the panel
             return _err(exc)
 

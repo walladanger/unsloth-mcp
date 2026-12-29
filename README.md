@@ -195,7 +195,8 @@ shared system memory. Treat that preset as not fitting.
 
 ### The app
 
-The control panel can run as a Windows app, in a window of its own without a frame:
+The control panel can run as a Windows app, in a window of its own without a frame. The
+[self-updating install](#install-windows) includes it. In a copy set up by hand:
 
 ```powershell
 .venv\Scripts\pip install ".[app]"
@@ -260,6 +261,11 @@ tools is planned in [docs/monitor-verification.md](docs/monitor-verification.md)
   leaves the 4070 available for an explicit assignment.
 
 ## Install (Windows)
+
+**With self-update (recommended):** `scripts\install.ps1` installs unsloth-mcp, starts it with
+Windows, and adds an Updates card to the control panel. It updates from a GitHub branch you choose,
+when you click or automatically, and goes back to the previous version if a new one doesn't work.
+See [docs/updates.md](docs/updates.md). To set up a copy by hand instead:
 
 You need Python 3.11 or newer and Unsloth (Studio or Desktop) installed, so that
 `unsloth run` works in a terminal.

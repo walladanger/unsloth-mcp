@@ -58,6 +58,17 @@ def test_starts_the_tray_and_says_what_went_wrong(monkeypatch, answers, code, sa
     assert problem is None if says is None else says in problem
 
 
+def test_an_install_with_updates_is_started_by_its_launcher(monkeypatch, tmp_path):
+    started = []
+    monkeypatch.setenv("UNSLOTH_MCP_APP_HOME", str(tmp_path))
+    monkeypatch.setenv("UNSLOTH_MCP_COMMIT", "a" * 40)
+    monkeypatch.setattr(app_window.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(app_window.subprocess, "Popen", lambda cmd, **_kw: started.append(cmd) or Tray(0))
+    # 0: a launcher is already running and is switching versions, so its server answers a little later
+    assert app_window.ensure_server(controller([False, False, False, True]), "my.toml") is None
+    assert [cmd[1:] for cmd in started] == [[str(tmp_path / "launcher" / "launcher.py")]]
+
+
 def test_the_icon_ships_with_the_package():
     assert app_window.ICON.read_bytes()[:4] == b"\0\0\1\0"
 

@@ -94,10 +94,11 @@ HAS_MESSAGE, HAS_ICON, HAS_TIP, HAS_INFO = 1, 2, 4, 16
 
 
 class TrayIcon:
-    def __init__(self, name: str, picture: Picture, title: str, menu: Menu,
+    def __init__(self, name: str, picture: Picture, title: str, menu: Menu | Callable[[], Menu],
                  on_error: Callable[[Exception], Any] = lambda _exc: None) -> None:
         self._name, self._picture, self._title = name, picture, title
-        self._menu, self._on_error = menu, on_error
+        self._menu = menu if callable(menu) else lambda: menu  # asked for each time it opens
+        self._on_error = on_error
         self._lock = threading.RLock()
         self._hwnd: Any = None
         self._handle: Any = None  # the picture as a Windows icon
@@ -125,7 +126,7 @@ class TrayIcon:
         """Show the icon, call `started`, and handle clicks until stop()."""
         module, kind = windows().GetModuleHandle(None), f"{self._name}-tray"
         back = windows().RegisterMessage("TaskbarCreated")  # Explorer restarted, or has only just started
-        clicked = next((i for i in self._menu if i and i.default), None)
+        clicked = next((i for i in self._menu() if i and i.default), None)
 
         def handle(hwnd: Any, msg: int, wparam: int, lparam: int) -> int:
             if msg == WM_ICON and lparam == LEFT_UP and clicked:
@@ -167,8 +168,8 @@ class TrayIcon:
             self._on_error(exc)
 
     def _open_menu(self) -> None:
-        menu, at = windows().CreateMenu(), w.POINT()
-        for n, item in enumerate(self._menu, 1):
+        items, menu, at = self._menu(), windows().CreateMenu(), w.POINT()
+        for n, item in enumerate(items, 1):
             if item is SEPARATOR:
                 windows().AppendMenu(menu, 0x800, 0, None)
             else:
@@ -181,8 +182,8 @@ class TrayIcon:
         picked = windows().TrackMenu(menu, 0x0008 | 0x0020 | 0x0100, at.x, at.y, 0, self._hwnd, None)
         windows().PostMessage(self._hwnd, 0, 0, 0)
         windows().DestroyMenu(menu)
-        if picked and self._menu[picked - 1]:
-            self._do(self._menu[picked - 1])
+        if picked and items[picked - 1]:
+            self._do(items[picked - 1])
 
     def _send(self, what: int, flags: int, **values: Any) -> bool:
         with self._lock:  # two threads change the icon, and each frees the picture it replaces
