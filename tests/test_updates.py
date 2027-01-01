@@ -36,6 +36,16 @@ def client(host="127.0.0.1") -> TestClient:
                       client=(host, 50000))
 
 
+def test_the_version_in_use_is_not_offered(home):
+    """Right after an update, the last check still names the version that was just installed."""
+    def offered(sha):
+        (home / "state.json").write_text(json.dumps({"available": {"sha": sha, "title": "Better"}}))
+        return updates.status()["available"]
+
+    assert offered(SHA) is None
+    assert offered(NEW)["sha"] == NEW
+
+
 PANEL = {"Origin": "http://127.0.0.1:8765"}
 
 
