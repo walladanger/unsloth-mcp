@@ -71,6 +71,8 @@ def status() -> dict[str, Any]:
         return out
     state, settings = _read(home / "state.json"), _read(home / "settings.json")
     available = state.get("available")
+    if available and available.get("sha") == commit():  # just installed, and not checked since
+        available = None
     return {**out, "app_home": str(home),
             "repo": settings.get("repo"), "branch": settings.get("branch"),
             "mode": settings.get("mode", "click"), "test": bool(settings.get("test")),
